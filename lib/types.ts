@@ -73,6 +73,10 @@ export interface Product {
   shipping_info?: string;
   seo_title?: string;
   seo_description?: string;
+  seo_keywords?: string[];
+  geo_summary?: string;
+  geo_regions?: string[];
+  geo_faqs?: Array<{ question: string; answer: string }>;
   images: ProductImage[];
   variants?: ProductVariant[];
   stock_quantity?: number;

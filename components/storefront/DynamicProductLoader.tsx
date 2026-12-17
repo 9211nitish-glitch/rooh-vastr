@@ -17,25 +17,32 @@ export default function DynamicProductLoader({ slug }: Props) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    try {
-      const stored = getStoredProducts();
-      const found = stored.find((p) => p.slug === slug);
-      if (found) {
-        setProduct(found as unknown as Product);
-        const rel = stored
-          .filter(
-            (p) =>
-              p.id !== found.id &&
-              (p.category_id === found.category_id || p.product_type === found.product_type)
-          )
-          .slice(0, 4);
-        setRelated(rel as unknown as Product[]);
+    const timer = setTimeout(() => {
+      try {
+        const stored = getStoredProducts();
+        const found = stored.find((p) => p.slug === slug);
+        if (found) {
+          setProduct(found as unknown as Product);
+          if (found.seo_title || found.name) {
+            document.title = found.seo_title || `${found.name} | Rooh Vastr`;
+          }
+          const rel = stored
+            .filter(
+              (p) =>
+                p.id !== found.id &&
+                (p.category_id === found.category_id || p.product_type === found.product_type)
+            )
+            .slice(0, 4);
+          setRelated(rel as unknown as Product[]);
+        }
+      } catch (e) {
+        console.error("Error finding dynamic product:", e);
+      } finally {
+        setLoading(false);
       }
-    } catch (e) {
-      console.error("Error finding dynamic product:", e);
-    } finally {
-      setLoading(false);
-    }
+    }, 0);
+
+    return () => clearTimeout(timer);
   }, [slug]);
 
   if (loading) {

@@ -184,8 +184,62 @@ export default function ProductDetailClient({
 
   const categorySlug = product.category_id ? product.category_id.replace("cat-", "") : "all";
 
+  const productSchema = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    description: product.seo_description || product.geo_summary || product.description,
+    sku: product.sku,
+    material: product.material,
+    category: product.category_name,
+    image: galleryImages.filter(Boolean),
+    brand: {
+      "@type": "Brand",
+      name: "Rooh Vastr",
+    },
+    offers: {
+      "@type": "Offer",
+      priceCurrency: "INR",
+      price: price,
+      availability:
+        (product.stock_quantity ?? 10) > 0
+          ? "https://schema.org/InStock"
+          : "https://schema.org/OutOfStock",
+      areaServed:
+        product.geo_regions && product.geo_regions.length > 0
+          ? product.geo_regions
+          : ["India"],
+    },
+  };
+
+  const faqSchema =
+    product.geo_faqs && product.geo_faqs.length > 0
+      ? {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: product.geo_faqs.map((faq) => ({
+            "@type": "Question",
+            name: faq.question,
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: faq.answer,
+            },
+          })),
+        }
+      : null;
+
   return (
     <div className="bg-[#FCF9F6] min-h-screen py-8 md:py-12">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }}
+      />
+      {faqSchema && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
+        />
+      )}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         {/* 1. Dynamic Breadcrumbs */}
         <nav className="flex items-center gap-1.5 text-xs text-gray-500 font-medium">
@@ -857,6 +911,29 @@ export default function ProductDetailClient({
                     {product.description}
                   </p>
 
+                  {product.geo_summary && (
+                    <div className="p-4 rounded-2xl bg-white border border-[#EAE0D5] space-y-2">
+                      <h4 className="text-xs font-bold text-[#5B132B] uppercase tracking-wider">
+                        Key Facts &amp; Regional Availability
+                      </h4>
+                      <p className="text-xs text-gray-700 leading-relaxed">
+                        {product.geo_summary}
+                      </p>
+                      {product.geo_regions && product.geo_regions.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {product.geo_regions.map((region) => (
+                            <span
+                              key={region}
+                              className="px-2 py-0.5 rounded-full bg-[#FAF7F2] border border-[#EAE0D5] text-[10px] font-semibold text-gray-700"
+                            >
+                              {region}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div className="space-y-2 pt-2">
                     {isApparel ? (
                       <>
@@ -1028,7 +1105,14 @@ export default function ProductDetailClient({
 
             {activeTab === "faqs" && (
               <div className="max-w-2xl space-y-2 text-xs">
-                {isApparel ? (
+                {product.geo_faqs && product.geo_faqs.length > 0 ? (
+                  product.geo_faqs.map((faq, idx) => (
+                    <div key={idx} className="p-3.5 bg-white rounded-xl border border-[#EAE0D5]">
+                      <div className="font-bold text-gray-800 mb-1">{faq.question}</div>
+                      <div className="text-gray-600">{faq.answer}</div>
+                    </div>
+                  ))
+                ) : isApparel ? (
                   <>
                     <div className="p-3.5 bg-white rounded-xl border border-[#EAE0D5]">
                       <div className="font-bold text-gray-800 mb-1">How does the sizing fit?</div>

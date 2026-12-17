@@ -1,5 +1,4 @@
 import React from "react";
-import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import { SEED_PRODUCTS, SEED_REVIEWS } from "@/lib/data/store-data";
 import ProductDetailClient from "@/components/storefront/ProductDetailClient";
@@ -28,12 +27,20 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     };
   }
 
+  const metaTitle = product.seo_title || `${product.name} | Rooh Vastr`;
+  const metaDescription =
+    product.seo_description ||
+    product.geo_summary ||
+    product.short_description ||
+    product.description;
+
   return {
-    title: `${product.name} | Rooh Vastr`,
-    description: product.short_description || product.description,
+    title: metaTitle,
+    description: metaDescription,
+    keywords: product.seo_keywords,
     openGraph: {
-      title: `${product.name} | Rooh Vastr`,
-      description: product.short_description || product.description,
+      title: metaTitle,
+      description: metaDescription,
       images: [
         {
           url: product.primary_image || product.images[0]?.image_url || "",

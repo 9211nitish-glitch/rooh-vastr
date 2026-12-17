@@ -23,6 +23,9 @@ import {
   RotateCcw,
   CheckCircle2,
   SlidersHorizontal,
+  Globe,
+  RefreshCw,
+  Bot,
 } from "lucide-react";
 import ImageUploadField from "@/components/admin/ImageUploadField";
 
@@ -108,19 +111,36 @@ export default function AdminProductsPage() {
   const [newDescription, setNewDescription] = useState("");
   const [newStock, setNewStock] = useState("50");
 
+  // AI SEO & GEO State
+  const [seoTitle, setSeoTitle] = useState("");
+  const [seoDescription, setSeoDescription] = useState("");
+  const [seoKeywordsText, setSeoKeywordsText] = useState("");
+  const [geoSummary, setGeoSummary] = useState("");
+  const [geoRegionsText, setGeoRegionsText] = useState(
+    "Pan-India, Delhi NCR, Mumbai, Bengaluru, Jaipur"
+  );
+  const [geoFaqs, setGeoFaqs] = useState<Array<{ question: string; answer: string }>>([]);
+  const [isGeneratingSeoGeo, setIsGeneratingSeoGeo] = useState(false);
+  const [seoGeoError, setSeoGeoError] = useState<string | null>(null);
+  const [showSeoGeoPanel, setShowSeoGeoPanel] = useState(true);
+
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
 
   // Initialize and synchronize with localStorage
   useEffect(() => {
-    const loaded = getStoredProducts();
-    setProducts(loaded);
+    const syncTimer = setTimeout(() => {
+      setProducts(getStoredProducts());
+    }, 0);
 
     const handleSync = () => {
       setProducts(getStoredProducts());
     };
 
     window.addEventListener("rooh_products_updated", handleSync);
-    return () => window.removeEventListener("rooh_products_updated", handleSync);
+    return () => {
+      clearTimeout(syncTimer);
+      window.removeEventListener("rooh_products_updated", handleSync);
+    };
   }, []);
 
   const showToast = (msg: string) => {
@@ -157,6 +177,14 @@ export default function AdminProductsPage() {
     setNewImage("https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800&auto=format&fit=crop&q=80");
     setNewDescription("Premium customized design with high-definition digital printing and bespoke text detailing.");
     setNewStock("50");
+    setSeoTitle("");
+    setSeoDescription("");
+    setSeoKeywordsText("");
+    setGeoSummary("");
+    setGeoRegionsText("Pan-India, Delhi NCR, Mumbai, Bengaluru, Jaipur");
+    setGeoFaqs([]);
+    setSeoGeoError(null);
+    setShowSeoGeoPanel(true);
     setIsModalOpen(true);
   };
 
@@ -181,7 +209,70 @@ export default function AdminProductsPage() {
     setNewImage(p.primary_image || (typeof p.images?.[0] === "string" ? p.images[0] : p.images?.[0]?.image_url) || "");
     setNewDescription(p.description || p.short_description || "");
     setNewStock(String(p.stock_quantity ?? 50));
+    setSeoTitle(p.seo_title || "");
+    setSeoDescription(p.seo_description || "");
+    setSeoKeywordsText(Array.isArray(p.seo_keywords) ? p.seo_keywords.join(", ") : "");
+    setGeoSummary(p.geo_summary || "");
+    setGeoRegionsText(
+      Array.isArray(p.geo_regions) && p.geo_regions.length > 0
+        ? p.geo_regions.join(", ")
+        : "Pan-India, Delhi NCR, Mumbai, Bengaluru, Jaipur"
+    );
+    setGeoFaqs(Array.isArray(p.geo_faqs) ? p.geo_faqs : []);
+    setSeoGeoError(null);
+    setShowSeoGeoPanel(true);
     setIsModalOpen(true);
+  };
+
+  const handleGenerateAiSeoGeo = async () => {
+    if (!newName.trim()) {
+      setSeoGeoError("Pehle Product Title enter karein taaki AI SEO & GEO generate ho sake.");
+      return;
+    }
+
+    setIsGeneratingSeoGeo(true);
+    setSeoGeoError(null);
+    setShowSeoGeoPanel(true);
+
+    try {
+      const res = await fetch("/api/ai/product-seo-geo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newName.trim(),
+          category: newCategory,
+          price: Number(newPrice) || 699,
+          productType: newType,
+          material: newMaterial,
+          description: newDescription,
+          targetLocations: geoRegionsText,
+        }),
+      });
+
+      const payload = await res.json();
+      if (!res.ok || !payload.success || !payload.data) {
+        setSeoGeoError(payload.error || "Failed to generate AI SEO & GEO fields.");
+        return;
+      }
+
+      const d = payload.data;
+      setSeoTitle(d.seo_title || "");
+      setSeoDescription(d.seo_description || "");
+      setSeoKeywordsText(Array.isArray(d.seo_keywords) ? d.seo_keywords.join(", ") : "");
+      setGeoSummary(d.geo_summary || "");
+      if (Array.isArray(d.geo_regions) && d.geo_regions.length > 0) {
+        setGeoRegionsText(d.geo_regions.join(", "));
+      }
+      setGeoFaqs(Array.isArray(d.geo_faqs) ? d.geo_faqs : []);
+      if (d.enhanced_description && newDescription.trim().length < 25) {
+        setNewDescription(d.enhanced_description);
+      }
+      showToast("AI SEO & GEO metadata generated!");
+    } catch {
+      setSeoGeoError("Network error while calling AI SEO & GEO generator.");
+    } finally {
+      setIsGeneratingSeoGeo(false);
+    }
   };
 
   const handleToggleActive = (id: string) => {
@@ -223,6 +314,18 @@ export default function AdminProductsPage() {
     );
     const catId = matchingCategory ? matchingCategory.id : `cat-${newCategory.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
+    const parsedKeywords = seoKeywordsText
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const parsedRegions = geoRegionsText
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const cleanedFaqs = geoFaqs
+      .map((f) => ({ question: f.question.trim(), answer: f.answer.trim() }))
+      .filter((f) => f.question && f.answer);
+
     if (editingProductId) {
       const updated = products.map((p) => {
         if (p.id !== editingProductId) return p;
@@ -243,6 +346,12 @@ export default function AdminProductsPage() {
           description: newDescription,
           short_description: newDescription.slice(0, 120),
           stock_quantity: Number(newStock) || 50,
+          seo_title: seoTitle.trim() || undefined,
+          seo_description: seoDescription.trim() || undefined,
+          seo_keywords: parsedKeywords.length > 0 ? parsedKeywords : undefined,
+          geo_summary: geoSummary.trim() || undefined,
+          geo_regions: parsedRegions.length > 0 ? parsedRegions : undefined,
+          geo_faqs: cleanedFaqs.length > 0 ? cleanedFaqs : undefined,
           primary_image: photoUrl,
           images: [
             {
@@ -293,6 +402,12 @@ export default function AdminProductsPage() {
       return_eligible: true,
       occasions: ["Birthday", "Anniversary", "Just Because"],
       recipients: ["For Him", "For Her", "For Friends"],
+      seo_title: seoTitle.trim() || undefined,
+      seo_description: seoDescription.trim() || undefined,
+      seo_keywords: parsedKeywords.length > 0 ? parsedKeywords : undefined,
+      geo_summary: geoSummary.trim() || undefined,
+      geo_regions: parsedRegions.length > 0 ? parsedRegions : undefined,
+      geo_faqs: cleanedFaqs.length > 0 ? cleanedFaqs : undefined,
       primary_image: photoUrl,
       images: [
         {
@@ -441,6 +556,11 @@ export default function AdminProductsPage() {
                             <span className="text-[10px] text-stone-400 font-mono">{p.sku}</span>
                             <span className="text-[10px] text-stone-400">•</span>
                             <span className="text-[10px] text-stone-400">Stock: {p.stock_quantity ?? 50}</span>
+                            {(p.seo_title || p.geo_summary) && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-bold">
+                                SEO+GEO
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -652,7 +772,7 @@ export default function AdminProductsPage() {
                   </label>
                   <select
                     value={newType}
-                    onChange={(e) => setNewType(e.target.value as any)}
+                    onChange={(e) => setNewType(e.target.value as "ready_made" | "custom_printing")}
                     className="w-full px-3 py-2.5 bg-[#FAF7F2] border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
                   >
                     <option value="custom_printing">Bespoke Custom POD (Photo/Text Proof)</option>
@@ -694,6 +814,189 @@ export default function AdminProductsPage() {
                   onChange={(e) => setNewDescription(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
                 />
+              </div>
+
+              {/* AI SEO & GEO Optimization Panel */}
+              <div className="rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50/60 to-[#FAF7F2] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#6D1835]">
+                      <Globe className="w-4 h-4 text-amber-600" />
+                      AI SEO &amp; GEO Optimizer (Google + ChatGPT / Perplexity / Local India)
+                    </div>
+                    <p className="text-[11px] text-stone-500 mt-0.5">
+                      Generate search meta tags, regional delivery targets, AI citation summary, and FAQ schema automatically.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleGenerateAiSeoGeo}
+                      disabled={isGeneratingSeoGeo}
+                      className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-[#6D1835] hover:opacity-95 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      {isGeneratingSeoGeo ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Generating...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-3.5 h-3.5" /> Generate AI SEO &amp; GEO
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowSeoGeoPanel((v) => !v)}
+                      className="px-2.5 py-2 rounded-xl bg-white border border-stone-200 text-[11px] font-semibold text-stone-600 hover:bg-stone-50 cursor-pointer"
+                    >
+                      {showSeoGeoPanel ? "Hide" : "Show"}
+                    </button>
+                  </div>
+                </div>
+
+                {seoGeoError && (
+                  <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-lg">
+                    {seoGeoError}
+                  </p>
+                )}
+
+                {showSeoGeoPanel && (
+                  <div className="space-y-3 pt-2 border-t border-amber-200/70">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <div className="flex justify-between text-[11px] font-bold text-stone-700 mb-1">
+                          <span>SEO Meta Title</span>
+                          <span className="text-stone-400 font-normal">{seoTitle.length}/60</span>
+                        </div>
+                        <input
+                          type="text"
+                          value={seoTitle}
+                          onChange={(e) => setSeoTitle(e.target.value)}
+                          placeholder="e.g. Custom Printed Cotton Tee | Rooh Vastr India"
+                          className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                          Target GEO Regions (Cities / States)
+                        </label>
+                        <input
+                          type="text"
+                          value={geoRegionsText}
+                          onChange={(e) => setGeoRegionsText(e.target.value)}
+                          placeholder="Pan-India, Delhi NCR, Mumbai, Bengaluru, Jaipur"
+                          className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-[11px] font-bold text-stone-700 mb-1">
+                        <span>SEO Meta Description</span>
+                        <span className="text-stone-400 font-normal">{seoDescription.length}/160</span>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={seoDescription}
+                        onChange={(e) => setSeoDescription(e.target.value)}
+                        placeholder="Compelling Google snippet with price, material, and India shipping..."
+                        className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                        SEO &amp; Local GEO Keywords (comma-separated)
+                      </label>
+                      <input
+                        type="text"
+                        value={seoKeywordsText}
+                        onChange={(e) => setSeoKeywordsText(e.target.value)}
+                        placeholder="custom t-shirts india, personalized gift delhi, 240 gsm cotton tee"
+                        className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-bold text-stone-700 mb-1 flex items-center gap-1">
+                        <Bot className="w-3.5 h-3.5 text-[#6D1835]" />
+                        GEO AI Citation Summary (For ChatGPT, Perplexity, Gemini &amp; AI Overviews)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={geoSummary}
+                        onChange={(e) => setGeoSummary(e.target.value)}
+                        placeholder="Factual entity-rich summary citing Rooh Vastr, material, INR price, 3D preview & delivery regions..."
+                        className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
+                      />
+                    </div>
+
+                    {/* Editable GEO Q&A Pairs */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-stone-700">
+                          GEO FAQ Schema Q&amp;A ({geoFaqs.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGeoFaqs([...geoFaqs, { question: "", answer: "" }])
+                          }
+                          className="text-[11px] font-semibold text-[#6D1835] hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" /> Add Q&amp;A
+                        </button>
+                      </div>
+
+                      {geoFaqs.map((faq, idx) => (
+                        <div
+                          key={idx}
+                          className="p-2.5 rounded-xl bg-white border border-stone-200 space-y-1.5"
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={faq.question}
+                              onChange={(e) =>
+                                setGeoFaqs(
+                                  geoFaqs.map((item, i) =>
+                                    i === idx ? { ...item, question: e.target.value } : item
+                                  )
+                                )
+                              }
+                              placeholder={`Question ${idx + 1}...`}
+                              className="flex-1 px-2.5 py-1.5 bg-[#FAF7F2] border border-stone-200 rounded-lg text-[11px] font-semibold"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setGeoFaqs(geoFaqs.filter((_, i) => i !== idx))}
+                              className="p-1 text-stone-400 hover:text-rose-600 cursor-pointer"
+                              title="Remove FAQ"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={faq.answer}
+                            onChange={(e) =>
+                              setGeoFaqs(
+                                geoFaqs.map((item, i) =>
+                                  i === idx ? { ...item, answer: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="Direct factual answer..."
+                            className="w-full px-2.5 py-1.5 bg-[#FAF7F2] border border-stone-200 rounded-lg text-[11px]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex gap-3 pt-3">
