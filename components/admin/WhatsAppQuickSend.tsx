@@ -17,6 +17,8 @@ import {
   User,
   AlertCircle,
   BookmarkPlus,
+  Bot,
+  CheckCircle2,
 } from "lucide-react";
 
 export interface WhatsAppTemplate {
@@ -38,6 +40,9 @@ interface DirectSendLog {
 }
 
 interface WhatsAppQuickSendProps {
+  isWorkerConnected?: boolean;
+  connectedPhone?: string;
+  workerHeaders?: Record<string, string>;
   onMessageDispatched?: () => void;
 }
 
@@ -149,7 +154,12 @@ function readStoredArray<T>(key: string): T[] {
   }
 }
 
-export default function WhatsAppQuickSend({ onMessageDispatched }: WhatsAppQuickSendProps) {
+export default function WhatsAppQuickSend({
+  isWorkerConnected = false,
+  connectedPhone,
+  workerHeaders,
+  onMessageDispatched,
+}: WhatsAppQuickSendProps) {
   const [countryCode, setCountryCode] = useState("91");
   const [phoneInput, setPhoneInput] = useState("");
   const [recipientName, setRecipientName] = useState("");
@@ -167,6 +177,8 @@ export default function WhatsAppQuickSend({ onMessageDispatched }: WhatsAppQuick
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const [newTemplateTitle, setNewTemplateTitle] = useState("");
   const [isAiRewriting, setIsAiRewriting] = useState(false);
+  const [isSendingDirect, setIsSendingDirect] = useState(false);
+  const [sendSuccessBanner, setSendSuccessBanner] = useState<string | null>(null);
   const [copiedState, setCopiedState] = useState<"msg" | "link" | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [history, setHistory] = useState<DirectSendLog[]>(() =>
@@ -282,20 +294,7 @@ export default function WhatsAppQuickSend({ onMessageDispatched }: WhatsAppQuick
     setTimeout(() => setCopiedState(null), 2000);
   };
 
-  const handleSendWhatsApp = () => {
-    setErrorMessage(null);
-
-    if (!isPhoneValid) {
-      setErrorMessage("Kripaya ek valid 10-15 digit WhatsApp number enter karein.");
-      return;
-    }
-    if (!messageText.trim()) {
-      setErrorMessage("Message khali nahi ho sakta. Template select karein ya message likhein.");
-      return;
-    }
-
-    window.open(waLink, "_blank", "noopener,noreferrer");
-
+  const recordSendInHistory = () => {
     const entry: DirectSendLog = {
       id: `log-${Date.now()}`,
       phone: formattedDigits,
@@ -310,6 +309,56 @@ export default function WhatsAppQuickSend({ onMessageDispatched }: WhatsAppQuick
     setHistory(updatedHistory);
     localStorage.setItem(STORAGE_KEYS.DIRECT_HISTORY, JSON.stringify(updatedHistory));
     onMessageDispatched?.();
+  };
+
+  const handleSendWhatsApp = async () => {
+    setErrorMessage(null);
+    setSendSuccessBanner(null);
+
+    if (!isPhoneValid) {
+      setErrorMessage("Kripaya ek valid 10-15 digit WhatsApp number enter karein.");
+      return;
+    }
+    if (!messageText.trim()) {
+      setErrorMessage("Message khali nahi ho sakta. Template select karein ya message likhein.");
+      return;
+    }
+
+    if (isWorkerConnected) {
+      setIsSendingDirect(true);
+      try {
+        const res = await fetch("/api/admin/whatsapp/send", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(workerHeaders || {}),
+          },
+          body: JSON.stringify({
+            phone: formattedDigits,
+            message: messageText.trim(),
+            defaultCountryCode: countryCode,
+            simulateTyping: true,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          setErrorMessage(data.error || "Failed to send message via WhatsApp bot.");
+          return;
+        }
+        setSendSuccessBanner(
+          `Message automatically sent to +${formattedDigits} via linked WhatsApp (${connectedPhone || "Bot"})!`
+        );
+        recordSendInHistory();
+      } catch {
+        setErrorMessage("Network error while sending via WhatsApp bot.");
+      } finally {
+        setIsSendingDirect(false);
+      }
+      return;
+    }
+
+    window.open(waLink, "_blank", "noopener,noreferrer");
+    recordSendInHistory();
   };
 
   const handleLoadFromHistory = (item: DirectSendLog) => {
@@ -341,7 +390,27 @@ export default function WhatsAppQuickSend({ onMessageDispatched }: WhatsAppQuick
             </div>
             {isPhoneValid && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
-                wa.me/{formattedDigits}
+                +{formattedDigits}
+              </span>
+            )}
+          </div>
+
+          {/* Connection Mode Indicator */}
+          <div
+            className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+              isWorkerConnected
+                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                : "bg-amber-50 border-amber-200 text-amber-800"
+            }`}
+          >
+            <Bot className="w-4 h-4 shrink-0" />
+            {isWorkerConnected ? (
+              <span>
+                <strong>Direct Bot Mode Active ({connectedPhone || "Linked"}):</strong> Message bina WhatsApp Web redirect ke seedha backend se send hoga.
+              </span>
+            ) : (
+              <span>
+                <strong>QR Bot Disconnected:</strong> Bina redirect ke bhejne ke liye pehle <em>QR Scanner</em> tab mein phone scan karein. Abhi Send karne par <code>wa.me</code> fallback khulega.
               </span>
             )}
           </div>
@@ -525,6 +594,13 @@ export default function WhatsAppQuickSend({ onMessageDispatched }: WhatsAppQuick
             </div>
           </div>
 
+          {sendSuccessBanner && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+              <span>{sendSuccessBanner}</span>
+            </div>
+          )}
+
           {errorMessage && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -537,11 +613,26 @@ export default function WhatsAppQuickSend({ onMessageDispatched }: WhatsAppQuick
             <button
               type="button"
               onClick={handleSendWhatsApp}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition cursor-pointer"
+              disabled={isSendingDirect}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition disabled:opacity-60 cursor-pointer"
             >
-              <Send className="w-4 h-4" />
-              Send on WhatsApp
-              <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+              {isSendingDirect ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  Sending via Bot...
+                </>
+              ) : isWorkerConnected ? (
+                <>
+                  <Send className="w-4 h-4" />
+                  Send Automatically (No Redirect)
+                </>
+              ) : (
+                <>
+                  <Send className="w-4 h-4" />
+                  Send via wa.me Fallback
+                  <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+                </>
+              )}
             </button>
 
             <button

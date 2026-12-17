@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   QrCode,
   Smartphone,
@@ -13,22 +13,18 @@ import {
   AlertTriangle,
   Clock,
   Users,
-  Settings,
   Flame,
-  MessageSquare,
   Sliders,
   Play,
-  Pause,
-  ExternalLink,
   Plus,
   Trash2,
-  Copy,
   ChevronRight,
   Shield,
-  Layers,
-  BatteryCharging,
   Wifi,
   PhoneCall,
+  Cloud,
+  Power,
+  Activity,
 } from "lucide-react";
 import WhatsAppQuickSend from "@/components/admin/WhatsAppQuickSend";
 
@@ -132,21 +128,81 @@ const DEFAULT_FAQS: FAQTrigger[] = [
   },
 ];
 
+interface WorkerLogItem {
+  id: string;
+  direction: "in" | "out";
+  phone: string;
+  name: string;
+  text: string;
+  status: string;
+  timestamp: string;
+}
+
+const WORKER_STORAGE_KEYS = {
+  URL: "rooh_wa_worker_url",
+  SECRET: "rooh_wa_worker_secret",
+};
+
+function readLocalStorageString(key: string): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+function generateSpintaxSamples(text: string): string[] {
+  const parse = (input: string, name: string) => {
+    const result = input.replace(/\{([^}]+)\}/g, (_match, choices: string) => {
+      const parts = choices.split("|");
+      return parts[Math.floor(Math.random() * parts.length)];
+    });
+    return result.replace(/\{name\}/g, name);
+  };
+
+  const names = ["Rohan", "Priya", "Amit", "Sneha", "Vikram"];
+  return names.map((n) => parse(text, n));
+}
+
 export default function WhatsAppMarketingAdmin() {
   const [activeTab, setActiveTab] = useState<
     "scanner" | "direct" | "broadcast" | "spintax" | "chatbot" | "safety"
   >("scanner");
 
-  // QR Scanner State
-  const [isConnected, setIsConnected] = useState(false);
-  const [isScanning, setIsScanning] = useState(false);
-  const [qrCodeTimestamp, setQrCodeTimestamp] = useState(0);
+  // Real Baileys Worker Connection State
+  const [workerUrlInput, setWorkerUrlInput] = useState<string>(() =>
+    readLocalStorageString(WORKER_STORAGE_KEYS.URL)
+  );
+  const [workerSecretInput, setWorkerSecretInput] = useState<string>(() =>
+    readLocalStorageString(WORKER_STORAGE_KEYS.SECRET)
+  );
+  const [showWorkerConfig, setShowWorkerConfig] = useState(false);
+  const [workerOnline, setWorkerOnline] = useState(false);
+  const [workerStatus, setWorkerStatus] = useState<
+    "disconnected" | "connecting" | "qr_ready" | "connected"
+  >("disconnected");
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [workerError, setWorkerError] = useState<string | null>(null);
+  const [isPairingAction, setIsPairingAction] = useState(false);
+  const [recentLogs, setRecentLogs] = useState<WorkerLogItem[]>([]);
+  const [autoReplyEnabled, setAutoReplyEnabled] = useState(true);
+  const [isSyncingRules, setIsSyncingRules] = useState(false);
+  const [rulesSyncMsg, setRulesSyncMsg] = useState<string | null>(null);
+
   const [deviceInfo, setDeviceInfo] = useState({
-    phoneNumber: "+91 96548 61504",
-    deviceName: "OnePlus 11 5G (Android 14)",
-    battery: 88,
-    lastActive: "Just now",
+    phoneNumber: "Not Linked",
+    deviceName: "WhatsApp Linked Device (Baileys)",
   });
+
+  const isConnected = workerStatus === "connected";
+
+  const workerHeaders = useMemo<Record<string, string>>(() => {
+    const h: Record<string, string> = {};
+    if (workerUrlInput.trim()) h["x-worker-url"] = workerUrlInput.trim();
+    if (workerSecretInput.trim()) h["x-worker-secret"] = workerSecretInput.trim();
+    return h;
+  }, [workerUrlInput, workerSecretInput]);
 
   // Campaign State
   const [campaignOffer, setCampaignOffer] = useState(
@@ -163,15 +219,20 @@ export default function WhatsAppMarketingAdmin() {
   const [delayCountdown, setDelayCountdown] = useState(0);
   const [minDelay, setMinDelay] = useState(15);
   const [maxDelay, setMaxDelay] = useState(30);
-  const [enableTypingSim, setEnableTypingSim] = useState(true);
-  const [dailyQuotaUsed, setDailyQuotaUsed] = useState(18);
+  const [enableTypingSim] = useState(true);
+  const [dailyQuotaUsed, setDailyQuotaUsed] = useState(0);
   const [dailyLimit] = useState(150);
+  const broadcastCancelledRef = useRef(false);
 
   // Spintax Lab State
   const [spintaxInput, setSpintaxInput] = useState(
     "{Namaste|Hello|Hey|Pranam} {name} ji! 🙏 {Aapke liye hum laye hain|Humne specially unlock kiya hai|Ek special surprise ready hai} Rooh Vastr par flat 20% discount. {Free 3D preview dekhne ke liye yahan reply karein|Apna photo share karke 3D mockup payein}!"
   );
-  const [spintaxSamples, setSpintaxSamples] = useState<string[]>([]);
+  const [spintaxRefreshTick, setSpintaxRefreshTick] = useState(0);
+  const spintaxSamples = useMemo(() => {
+    void spintaxRefreshTick;
+    return generateSpintaxSamples(spintaxInput);
+  }, [spintaxInput, spintaxRefreshTick]);
 
   // Chatbot State
   const [faqs, setFaqs] = useState<FAQTrigger[]>(DEFAULT_FAQS);
@@ -186,31 +247,132 @@ export default function WhatsAppMarketingAdmin() {
   ]);
   const [simInput, setSimInput] = useState("");
 
-  // Auto-generate sample spintax on mount and init timestamp safely on client
-  useEffect(() => {
-    setQrCodeTimestamp(Date.now());
-  }, []);
+  const fetchSessionStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/whatsapp/session", {
+        method: "GET",
+        headers: workerHeaders,
+        cache: "no-store",
+      });
+      const data = await res.json();
+      setWorkerOnline(Boolean(data.workerOnline));
+      setWorkerStatus(data.status || "disconnected");
+      setQrDataUrl(data.qrDataUrl || null);
+      setWorkerError(data.error || data.lastError || null);
+
+      if (data.user) {
+        setDeviceInfo({
+          phoneNumber: data.user.phone || "Linked Device",
+          deviceName: data.user.name || "WhatsApp Linked Device",
+        });
+      }
+      if (typeof data.messagesSentToday === "number") {
+        setDailyQuotaUsed(data.messagesSentToday);
+      }
+      if (typeof data.autoReplyEnabled === "boolean") {
+        setAutoReplyEnabled(data.autoReplyEnabled);
+      }
+      if (Array.isArray(data.recentLogs)) {
+        setRecentLogs(data.recentLogs);
+      }
+    } catch {
+      setWorkerOnline(false);
+      setWorkerError("Unable to reach /api/admin/whatsapp/session");
+    }
+  }, [workerHeaders]);
 
   useEffect(() => {
-    handleTestSpin();
-  }, [spintaxInput]);
+    const initTimer = setTimeout(() => {
+      void fetchSessionStatus();
+    }, 0);
+    const intervalMs =
+      workerStatus === "connecting" || workerStatus === "qr_ready" ? 3000 : 8000;
+    const poll = setInterval(() => {
+      void fetchSessionStatus();
+    }, intervalMs);
 
-  // QR Code Simulator
-  const handleSimulateScan = () => {
-    setIsScanning(true);
-    setTimeout(() => {
-      setIsScanning(false);
-      setIsConnected(true);
-    }, 1800);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(poll);
+    };
+  }, [fetchSessionStatus, workerStatus]);
+
+  const handleSaveWorkerConfig = () => {
+    localStorage.setItem(WORKER_STORAGE_KEYS.URL, workerUrlInput.trim());
+    localStorage.setItem(WORKER_STORAGE_KEYS.SECRET, workerSecretInput.trim());
+    void fetchSessionStatus();
   };
 
-  const handleDisconnect = () => {
-    setIsConnected(false);
-    setQrCodeTimestamp(Date.now());
+  // Real QR Code Connect
+  const handleConnectWorker = async () => {
+    setIsPairingAction(true);
+    setWorkerError(null);
+    try {
+      const res = await fetch("/api/admin/whatsapp/session", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...workerHeaders,
+        },
+        body: JSON.stringify({ action: "connect" }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setWorkerError(data.error || "Could not start WhatsApp pairing session");
+      }
+      await fetchSessionStatus();
+    } catch {
+      setWorkerError("Network error connecting to WhatsApp worker");
+    } finally {
+      setIsPairingAction(false);
+    }
   };
 
-  const handleRefreshQr = () => {
-    setQrCodeTimestamp(Date.now());
+  const handleDisconnect = async () => {
+    setIsPairingAction(true);
+    try {
+      await fetch("/api/admin/whatsapp/session", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...workerHeaders,
+        },
+        body: JSON.stringify({ action: "disconnect" }),
+      });
+      await fetchSessionStatus();
+    } finally {
+      setIsPairingAction(false);
+    }
+  };
+
+  const handleSyncRulesToWorker = async (nextAutoReply?: boolean) => {
+    setIsSyncingRules(true);
+    setRulesSyncMsg(null);
+    const enabled = typeof nextAutoReply === "boolean" ? nextAutoReply : autoReplyEnabled;
+    try {
+      const res = await fetch("/api/admin/whatsapp/session", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...workerHeaders,
+        },
+        body: JSON.stringify({
+          action: "rules",
+          autoReplyEnabled: enabled,
+          faqRules: faqs,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setRulesSyncMsg("Live bot rules synced successfully!");
+      } else {
+        setRulesSyncMsg(data.error || "Worker offline — rules saved in UI only.");
+      }
+    } catch {
+      setRulesSyncMsg("Failed to reach worker.");
+    } finally {
+      setIsSyncingRules(false);
+    }
   };
 
   // Generate Unique AI Variations for every recipient
@@ -253,10 +415,10 @@ export default function WhatsAppMarketingAdmin() {
     }
   };
 
-  // Human-Paced Dispatch Simulation
-  const handleStartBroadcast = () => {
+  // Real Human-Paced Dispatch through Baileys Worker
+  const handleStartBroadcast = async () => {
     if (!isConnected) {
-      alert("Pehle WhatsApp QR Code scan karke device link karein!");
+      alert("Pehle QR Scanner tab mein apna WhatsApp scan karke link karein!");
       setActiveTab("scanner");
       return;
     }
@@ -266,69 +428,66 @@ export default function WhatsAppMarketingAdmin() {
       return;
     }
 
+    broadcastCancelledRef.current = false;
     setIsSending(true);
-    setCurrentSendIdx(0);
-    processSendQueue(0);
-  };
 
-  const processSendQueue = (idx: number) => {
-    if (idx >= recipients.length) {
-      setIsSending(false);
-      setDailyQuotaUsed((prev) => prev + recipients.length);
-      alert("🎉 Campaign broadcast successfully completed with 100% anti-ban compliance!");
-      return;
-    }
+    for (let idx = 0; idx < recipients.length; idx++) {
+      if (broadcastCancelledRef.current) break;
 
-    setCurrentSendIdx(idx);
+      const target = recipients[idx];
+      if (!target.message) continue;
 
-    // Step A: Simulate typing
-    setRecipients((prev) =>
-      prev.map((r, i) => (i === idx ? { ...r, status: "typing" } : r))
-    );
-
-    const typingTime = enableTypingSim ? 3000 : 800;
-
-    setTimeout(() => {
-      // Step B: Mark sent
+      setCurrentSendIdx(idx);
       setRecipients((prev) =>
-        prev.map((r, i) => (i === idx ? { ...r, status: "sent" } : r))
+        prev.map((r, i) => (i === idx ? { ...r, status: "typing" } : r))
       );
 
-      // Random delay before next message (e.g. 15 to 30 seconds)
-      const randomDelay = Math.floor(
-        minDelay + Math.random() * (maxDelay - minDelay + 1)
-      );
+      try {
+        const res = await fetch("/api/admin/whatsapp/send", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...workerHeaders,
+          },
+          body: JSON.stringify({
+            phone: target.phone,
+            message: target.message,
+            simulateTyping: enableTypingSim,
+          }),
+        });
+        const data = await res.json();
+        const delivered = res.ok && data.success;
 
-      let timeLeft = randomDelay;
-      setDelayCountdown(timeLeft);
-
-      const timer = setInterval(() => {
-        timeLeft -= 1;
-        setDelayCountdown(timeLeft);
-        if (timeLeft <= 0) {
-          clearInterval(timer);
-          processSendQueue(idx + 1);
+        setRecipients((prev) =>
+          prev.map((r, i) => (i === idx ? { ...r, status: delivered ? "sent" : "failed" } : r))
+        );
+        if (typeof data.messagesSentToday === "number") {
+          setDailyQuotaUsed(data.messagesSentToday);
         }
-      }, 1000);
-    }, typingTime);
+      } catch {
+        setRecipients((prev) =>
+          prev.map((r, i) => (i === idx ? { ...r, status: "failed" } : r))
+        );
+      }
+
+      if (idx < recipients.length - 1 && !broadcastCancelledRef.current) {
+        const randomDelay = Math.floor(minDelay + Math.random() * (maxDelay - minDelay + 1));
+        for (let s = randomDelay; s > 0; s--) {
+          if (broadcastCancelledRef.current) break;
+          setDelayCountdown(s);
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        setDelayCountdown(0);
+      }
+    }
+
+    setIsSending(false);
+    setDelayCountdown(0);
+    void fetchSessionStatus();
   };
 
-  // Spintax Parser for testing
   const handleTestSpin = () => {
-    const samples: string[] = [];
-    const parse = (text: string, name: string) => {
-      let result = text.replace(/\{([^}]+)\}/g, (match, choices) => {
-        const parts = choices.split("|");
-        return parts[Math.floor(Math.random() * parts.length)];
-      });
-      return result.replace(/\{name\}/g, name);
-    };
-
-    const names = ["Rohan", "Priya", "Amit", "Sneha", "Vikram"];
-    for (let i = 0; i < 5; i++) {
-      samples.push(parse(spintaxInput, names[i]));
-    }
-    setSpintaxSamples(samples);
+    setSpintaxRefreshTick((t) => t + 1);
   };
 
   // Chatbot Live simulator response
@@ -488,88 +647,133 @@ export default function WhatsAppMarketingAdmin() {
       {activeTab === "scanner" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* QR Code Presentation Box (7 cols) */}
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-stone-200/90 p-6 shadow-sm space-y-6">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-4">
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-stone-200/90 p-6 shadow-sm space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
               <div>
                 <h2 className="text-lg font-bold text-stone-900 flex items-center gap-2">
                   <QrCode className="w-5 h-5 text-[#541223]" />
-                  WhatsApp Web Linked Device Pairing
+                  Live WhatsApp Linked Device Pairing
                 </h2>
                 <p className="text-xs text-stone-500 mt-0.5">
-                  Point your phone camera to pair your account directly with zero external Meta Cloud API fees.
+                  Baileys WhatsApp Worker se real QR scan karke connect karein — messages bina redirect ke automatically send honge.
                 </p>
               </div>
 
-              {isConnected && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Connected
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                    workerOnline
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : "bg-rose-50 text-rose-700 border-rose-200"
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      workerOnline ? "bg-emerald-500" : "bg-rose-500"
+                    }`}
+                  />
+                  {workerOnline ? "Worker Online" : "Worker Offline"}
                 </span>
-              )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowWorkerConfig((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] font-semibold cursor-pointer"
+                >
+                  <Cloud className="w-3.5 h-3.5" />
+                  Tunnel URL
+                </button>
+              </div>
             </div>
 
+            {showWorkerConfig && (
+              <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-3 text-xs">
+                <div className="font-bold text-stone-800 flex items-center gap-1.5">
+                  <Cloud className="w-4 h-4 text-[#541223]" />
+                  Cloudflare Tunnel / Worker Endpoint
+                </div>
+                <p className="text-[11px] text-stone-500">
+                  Live Vercel site ko apne PC/VPS par chal rahe <code>whatsapp-worker</code> se jodne ke liye apna Cloudflare Tunnel URL (e.g. <code>https://wa-bot.yourdomain.com</code> ya <code>https://xxxx.trycloudflare.com</code>) yahan paste karein. Local dev par khali chhodne se <code>http://127.0.0.1:4000</code> use hota hai.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="url"
+                    value={workerUrlInput}
+                    onChange={(e) => setWorkerUrlInput(e.target.value)}
+                    placeholder="https://xxxx.trycloudflare.com"
+                    className="px-3 py-2 rounded-lg border border-stone-300 bg-white font-mono text-xs"
+                  />
+                  <input
+                    type="password"
+                    value={workerSecretInput}
+                    onChange={(e) => setWorkerSecretInput(e.target.value)}
+                    placeholder="Worker secret (optional if default)"
+                    className="px-3 py-2 rounded-lg border border-stone-300 bg-white font-mono text-xs"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveWorkerConfig}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#541223] text-white font-semibold hover:bg-[#6B1834] cursor-pointer"
+                  >
+                    Save &amp; Test Connection
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void fetchSessionStatus()}
+                    className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-700 font-semibold hover:bg-stone-100 cursor-pointer"
+                  >
+                    Refresh Status
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {workerError && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                <span>{workerError}</span>
+              </div>
+            )}
+
             {!isConnected ? (
-              <div className="flex flex-col sm:flex-row items-center gap-8 py-4">
-                {/* Simulated QR Code Canvas with Scanning Laser */}
+              <div className="flex flex-col sm:flex-row items-center gap-8 py-2">
+                {/* Real QR Code Canvas */}
                 <div className="relative p-4 bg-stone-50 rounded-2xl border-2 border-dashed border-stone-300 flex flex-col items-center justify-center shrink-0">
-                  {/* Mock QR SVG */}
-                  <div className="relative w-52 h-52 bg-white p-3 rounded-xl shadow-inner flex items-center justify-center overflow-hidden border border-stone-200">
-                    <svg
-                      viewBox="0 0 100 100"
-                      className="w-full h-full text-stone-900"
-                      fill="currentColor"
-                    >
-                      {/* Standard QR Pattern Elements */}
-                      <rect x="5" y="5" width="25" height="25" fill="#1e1e1e" />
-                      <rect x="8" y="8" width="19" height="19" fill="#ffffff" />
-                      <rect x="12" y="12" width="11" height="11" fill="#541223" />
-
-                      <rect x="70" y="5" width="25" height="25" fill="#1e1e1e" />
-                      <rect x="73" y="8" width="19" height="19" fill="#ffffff" />
-                      <rect x="77" y="12" width="11" height="11" fill="#541223" />
-
-                      <rect x="5" y="70" width="25" height="25" fill="#1e1e1e" />
-                      <rect x="8" y="73" width="19" height="19" fill="#ffffff" />
-                      <rect x="12" y="77" width="11" height="11" fill="#541223" />
-
-                      {/* Random Data Dots */}
-                      <rect x="35" y="8" width="6" height="6" />
-                      <rect x="45" y="12" width="6" height="6" />
-                      <rect x="55" y="6" width="6" height="6" />
-                      <rect x="35" y="22" width="6" height="6" />
-                      <rect x="45" y="28" width="6" height="6" />
-                      <rect x="55" y="24" width="6" height="6" />
-
-                      <rect x="8" y="38" width="6" height="6" />
-                      <rect x="18" y="44" width="6" height="6" />
-                      <rect x="26" y="38" width="6" height="6" />
-                      <rect x="36" y="42" width="6" height="6" />
-                      <rect x="48" y="40" width="6" height="6" />
-                      <rect x="58" y="46" width="6" height="6" />
-                      <rect x="68" y="38" width="6" height="6" />
-                      <rect x="78" y="44" width="6" height="6" />
-                      <rect x="88" y="40" width="6" height="6" />
-
-                      <rect x="38" y="60" width="6" height="6" />
-                      <rect x="48" y="58" width="6" height="6" />
-                      <rect x="58" y="62" width="6" height="6" />
-                      <rect x="38" y="74" width="6" height="6" />
-                      <rect x="50" y="78" width="6" height="6" />
-                      <rect x="60" y="84" width="6" height="6" />
-                      <rect x="72" y="74" width="6" height="6" />
-                      <rect x="82" y="80" width="6" height="6" />
-                    </svg>
-
-                    {/* Laser Scanner Bar */}
-                    <div className="absolute inset-x-0 h-1 bg-gradient-to-r from-transparent via-emerald-500 to-transparent shadow-[0_0_8px_#10B981] animate-bounce" />
+                  <div className="relative w-52 h-52 bg-white p-2 rounded-xl shadow-inner flex items-center justify-center overflow-hidden border border-stone-200">
+                    {qrDataUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={qrDataUrl}
+                        alt="Scan this WhatsApp QR code with your phone"
+                        className="w-full h-full object-contain"
+                      />
+                    ) : workerStatus === "connecting" ? (
+                      <div className="flex flex-col items-center gap-2 text-stone-500 text-xs">
+                        <RefreshCw className="w-7 h-7 animate-spin text-[#541223]" />
+                        <span>Generating QR...</span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center gap-2 text-center px-4 text-stone-400 text-xs">
+                        <QrCode className="w-10 h-10 text-stone-300" />
+                        <span>Click &quot;Generate Real QR Code&quot; to pair your WhatsApp</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 mt-3 text-xs text-stone-500 font-medium">
                     <Clock className="w-3.5 h-3.5 text-stone-400" />
-                    <span>Auto-refreshing in 42s</span>
+                    <span>
+                      {qrDataUrl
+                        ? "Scan with WhatsApp Linked Devices"
+                        : "Waiting to start pairing"}
+                    </span>
                     <button
-                      onClick={handleRefreshQr}
-                      className="p-1 hover:text-[#541223] transition"
-                      title="Refresh QR"
+                      type="button"
+                      onClick={() => void fetchSessionStatus()}
+                      className="p-1 hover:text-[#541223] transition cursor-pointer"
+                      title="Refresh QR Status"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                     </button>
@@ -579,7 +783,7 @@ export default function WhatsAppMarketingAdmin() {
                 {/* Instructions */}
                 <div className="space-y-4">
                   <h3 className="font-semibold text-stone-900 text-sm">
-                    How to link your phone:
+                    Apna WhatsApp Kaise Link Karein:
                   </h3>
                   <ol className="space-y-3 text-xs text-stone-600">
                     <li className="flex items-start gap-2.5">
@@ -587,7 +791,7 @@ export default function WhatsAppMarketingAdmin() {
                         1
                       </span>
                       <span>
-                        Open <strong>WhatsApp</strong> on your phone.
+                        Ensure <strong>whatsapp-worker</strong> chal raha hai (local ya Cloudflare Tunnel par).
                       </span>
                     </li>
                     <li className="flex items-start gap-2.5">
@@ -595,8 +799,7 @@ export default function WhatsAppMarketingAdmin() {
                         2
                       </span>
                       <span>
-                        Tap <strong>Menu</strong> (Android: 3 dots) or{" "}
-                        <strong>Settings</strong> (iPhone).
+                        Niche <strong>Generate Real QR Code</strong> button dabaye.
                       </span>
                     </li>
                     <li className="flex items-start gap-2.5">
@@ -604,8 +807,7 @@ export default function WhatsAppMarketingAdmin() {
                         3
                       </span>
                       <span>
-                        Tap <strong>Linked Devices</strong> and select{" "}
-                        <strong>Link a Device</strong>.
+                        Phone WhatsApp mein <strong>Linked Devices → Link a Device</strong> kholkar yeh QR scan karein.
                       </span>
                     </li>
                     <li className="flex items-start gap-2.5">
@@ -613,24 +815,25 @@ export default function WhatsAppMarketingAdmin() {
                         4
                       </span>
                       <span>
-                        Point your camera at this QR code to authenticate instantly!
+                        Scan hote hi Direct Send, Broadcast aur Auto-Reply Bot automatically active ho jayenge!
                       </span>
                     </li>
                   </ol>
 
-                  <div className="pt-2">
+                  <div className="pt-2 flex flex-wrap gap-2">
                     <button
-                      onClick={handleSimulateScan}
-                      disabled={isScanning}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-sm transition disabled:opacity-50"
+                      type="button"
+                      onClick={handleConnectWorker}
+                      disabled={isPairingAction}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-sm transition disabled:opacity-50 cursor-pointer"
                     >
-                      {isScanning ? (
+                      {isPairingAction || workerStatus === "connecting" ? (
                         <>
-                          <RefreshCw className="w-4 h-4 animate-spin" /> Pairing Device...
+                          <RefreshCw className="w-4 h-4 animate-spin" /> Starting Session...
                         </>
                       ) : (
                         <>
-                          <Smartphone className="w-4 h-4" /> Simulate Phone Scan (Connect Now)
+                          <Smartphone className="w-4 h-4" /> Generate Real QR Code
                         </>
                       )}
                     </button>
@@ -651,43 +854,45 @@ export default function WhatsAppMarketingAdmin() {
                           {deviceInfo.phoneNumber}
                         </h3>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-200 text-emerald-800">
-                          Active Session
+                          Live Session Active
                         </span>
                       </div>
                       <p className="text-xs text-stone-600 mt-0.5">
-                        {deviceInfo.deviceName} • WhatsApp Web v2.3000.1
+                        {deviceInfo.deviceName} • Baileys Multi-Device Socket
                       </p>
                     </div>
                   </div>
 
                   <button
+                    type="button"
                     onClick={handleDisconnect}
-                    className="px-4 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold transition"
+                    disabled={isPairingAction}
+                    className="px-4 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold transition cursor-pointer"
                   >
-                    Disconnect Session
+                    Disconnect &amp; Logout
                   </button>
                 </div>
 
                 {/* Telemetry Stats */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
-                    <span className="text-[11px] text-stone-500 font-medium">Battery Status</span>
+                    <span className="text-[11px] text-stone-500 font-medium">Auto-Reply Bot</span>
                     <div className="flex items-center gap-1.5 mt-1 text-sm font-bold text-stone-800">
-                      <BatteryCharging className="w-4 h-4 text-emerald-600" />
-                      {deviceInfo.battery}% Charging
+                      <Bot className="w-4 h-4 text-emerald-600" />
+                      {autoReplyEnabled ? "Active 24/7" : "Paused"}
                     </div>
                   </div>
 
                   <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
-                    <span className="text-[11px] text-stone-500 font-medium">Connection</span>
+                    <span className="text-[11px] text-stone-500 font-medium">Socket Status</span>
                     <div className="flex items-center gap-1.5 mt-1 text-sm font-bold text-stone-800">
                       <Wifi className="w-4 h-4 text-emerald-600" />
-                      WiFi (Low Ping)
+                      Connected
                     </div>
                   </div>
 
                   <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
-                    <span className="text-[11px] text-stone-500 font-medium">Today&apos;s Quota</span>
+                    <span className="text-[11px] text-stone-500 font-medium">Today&apos;s Sent</span>
                     <div className="flex items-center gap-1.5 mt-1 text-sm font-bold text-stone-800">
                       <Flame className="w-4 h-4 text-amber-600" />
                       {dailyQuotaUsed} / {dailyLimit} msgs
@@ -695,25 +900,35 @@ export default function WhatsAppMarketingAdmin() {
                   </div>
 
                   <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
-                    <span className="text-[11px] text-stone-500 font-medium">Anti-Ban Rating</span>
+                    <span className="text-[11px] text-stone-500 font-medium">Dispatch Mode</span>
                     <div className="flex items-center gap-1.5 mt-1 text-sm font-bold text-emerald-700">
                       <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                      99.4% Safe
+                      Direct (No Redirect)
                     </div>
                   </div>
                 </div>
 
-                {/* Quick Action to Broadcast */}
-                <div className="p-4 rounded-xl bg-rose-50/50 border border-rose-200 flex items-center justify-between">
+                {/* Quick Actions */}
+                <div className="p-4 rounded-xl bg-rose-50/50 border border-rose-200 flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs text-stone-700">
-                    <strong>Device Ready!</strong> You can now launch campaigns with unique AI variations.
+                    <strong>WhatsApp Linked!</strong> Ab aap bina kisi redirect ke automated messages bhej sakte hain.
                   </div>
-                  <button
-                    onClick={() => setActiveTab("broadcast")}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#541223] text-white text-xs font-semibold hover:bg-[#6B1834] transition shadow-sm"
-                  >
-                    Launch Campaign <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("direct")}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition shadow-sm cursor-pointer"
+                    >
+                      Direct Send <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("broadcast")}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#541223] text-white text-xs font-semibold hover:bg-[#6B1834] transition shadow-sm cursor-pointer"
+                    >
+                      Campaign Broadcast <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -779,7 +994,10 @@ export default function WhatsAppMarketingAdmin() {
       {/* ================= TAB 2: DIRECT SEND (RANDOM NUMBER + TEMPLATE) ================= */}
       {activeTab === "direct" && (
         <WhatsAppQuickSend
-          onMessageDispatched={() => setDailyQuotaUsed((prev) => prev + 1)}
+          isWorkerConnected={isConnected}
+          connectedPhone={deviceInfo.phoneNumber}
+          workerHeaders={workerHeaders}
+          onMessageDispatched={() => void fetchSessionStatus()}
         />
       )}
 
@@ -901,6 +1119,11 @@ export default function WhatsAppMarketingAdmin() {
                           <CheckCircle2 className="w-3 h-3" /> Sent &amp; Paced
                         </span>
                       )}
+                      {r.status === "failed" && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full">
+                          <AlertTriangle className="w-3 h-3" /> Failed
+                        </span>
+                      )}
                       {r.status === "pending" && (
                         <span className="text-[11px] text-stone-400">Ready in queue</span>
                       )}
@@ -967,21 +1190,25 @@ export default function WhatsAppMarketingAdmin() {
               </div>
 
               {/* Broadcast Button */}
-              <button
-                onClick={handleStartBroadcast}
-                disabled={isSending}
-                className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {isSending ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" /> Sending ({currentSendIdx + 1}/{recipients.length})...
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" /> Start Safe Broadcast
-                  </>
-                )}
-              </button>
+              {isSending ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    broadcastCancelledRef.current = true;
+                  }}
+                  className="px-6 py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Power className="w-4 h-4" /> Stop ({currentSendIdx + 1}/{recipients.length})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleStartBroadcast}
+                  className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Send className="w-4 h-4" /> Start Safe Broadcast
+                </button>
+              )}
             </div>
 
             {/* Live Progress Bar when Sending */}
@@ -1079,36 +1306,74 @@ export default function WhatsAppMarketingAdmin() {
       {activeTab === "chatbot" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* FAQ Automation Rules (7 cols) */}
-          <div className="lg:col-span-7 bg-white p-6 rounded-2xl border border-stone-200/90 shadow-sm space-y-5">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-              <div>
-                <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
-                  <Bot className="w-4 h-4 text-emerald-700" />
-                  Auto-Reply Keyword Rules (Instant Responses)
-                </h2>
-                <p className="text-xs text-stone-500 mt-0.5">
-                  When customers reply on your connected WhatsApp number, keywords trigger automatic responses.
-                </p>
+          <div className="lg:col-span-7 space-y-5">
+            <div className="bg-white p-6 rounded-2xl border border-stone-200/90 shadow-sm space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-3">
+                <div>
+                  <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
+                    <Bot className="w-4 h-4 text-emerald-700" />
+                    Auto-Reply Keyword Rules (24/7 Live Bot)
+                  </h2>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    Connected WhatsApp par customer reply karte hi matching keyword par automatic jawab jayega.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !autoReplyEnabled;
+                      setAutoReplyEnabled(next);
+                      void handleSyncRulesToWorker(next);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                      autoReplyEnabled
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-stone-100 text-stone-600 border-stone-300"
+                    }`}
+                  >
+                    Bot: {autoReplyEnabled ? "ON" : "OFF"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSyncRulesToWorker()}
+                    disabled={isSyncingRules}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#541223] text-white hover:bg-[#6B1834] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {isSyncingRules ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    )}
+                    Sync to Bot
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFaqs([
+                        ...faqs,
+                        {
+                          id: `faq-${Date.now()}`,
+                          keyword: "new keyword",
+                          reply: "Automated response text goes here...",
+                          category: "General",
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold border border-emerald-200 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Keyword
+                  </button>
+                </div>
               </div>
-              <button
-                onClick={() =>
-                  setFaqs([
-                    ...faqs,
-                    {
-                      id: `faq-${Date.now()}`,
-                      keyword: "new keyword",
-                      reply: "Automated response text goes here...",
-                      category: "General",
-                    },
-                  ])
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold border border-emerald-200"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Keyword
-              </button>
-            </div>
 
-            <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
+              {rulesSyncMsg && (
+                <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-700">
+                  {rulesSyncMsg}
+                </div>
+              )}
+
+              <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
               {faqs.map((faq) => (
                 <div
                   key={faq.id}
@@ -1154,6 +1419,44 @@ export default function WhatsAppMarketingAdmin() {
                   />
                 </div>
               ))}
+            </div>
+            </div>
+
+            {/* Live Bot Activity Log */}
+            <div className="bg-white p-5 rounded-2xl border border-stone-200/90 shadow-sm space-y-3">
+              <div className="flex items-center justify-between border-b border-stone-100 pb-2.5">
+                <h3 className="font-bold text-sm text-stone-900 flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-[#541223]" />
+                  Live Bot Activity Feed
+                </h3>
+                <span className="text-[11px] text-stone-400">
+                  {recentLogs.length} events
+                </span>
+              </div>
+              {recentLogs.length === 0 ? (
+                <p className="text-xs text-stone-400 py-2">
+                  No inbound/outbound bot activity yet. Link WhatsApp and send or receive a message!
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1 text-xs">
+                  {recentLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="p-2.5 rounded-xl border border-stone-200/80 bg-stone-50 flex items-start justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-semibold text-stone-800">
+                          {log.direction === "in" ? "⬅️ Incoming" : "➡️ Sent"} • {log.name} ({log.phone})
+                        </div>
+                        <p className="text-stone-600 truncate">{log.text}</p>
+                      </div>
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold shrink-0">
+                        {log.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 

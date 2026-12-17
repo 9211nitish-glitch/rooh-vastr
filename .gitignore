@@ -46,3 +46,8 @@ next-env.d.ts
 
 .vercel
 .env*
+
+
+# whatsapp-worker runtime & session credentials
+/whatsapp-worker/node_modules
+/whatsapp-worker/auth_info
