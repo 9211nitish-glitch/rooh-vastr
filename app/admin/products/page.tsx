@@ -1,8 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
-import { SEED_PRODUCTS, SEED_CATEGORIES } from "@/lib/data/store-data";
+import {
+  SEED_PRODUCTS,
+  SEED_CATEGORIES,
+  getStoredProducts,
+  saveStoredProducts,
+  initialProducts,
+} from "@/lib/data/store-data";
 import { Product } from "@/lib/types";
 import { formatPrice } from "@/lib/utils";
 import {
@@ -14,185 +20,386 @@ import {
   Check,
   X,
   Search,
-  UploadCloud,
-  Edit,
+  RotateCcw,
+  CheckCircle2,
+  SlidersHorizontal,
 } from "lucide-react";
 import ImageUploadField from "@/components/admin/ImageUploadField";
+
+interface PresetTemplate {
+  name: string;
+  categoryName: string;
+  price: string;
+  type: "ready_made" | "custom_printing";
+  material: string;
+  image: string;
+  description: string;
+}
+
+const DESIGN_PRESETS: { label: string; icon: string; template: PresetTemplate }[] = [
+  {
+    label: "Custom Graphic T-Shirt",
+    icon: "👕",
+    template: {
+      name: "Vintage Cosmic Wave Bio-Washed T-Shirt",
+      categoryName: "T-Shirts",
+      price: "699",
+      type: "custom_printing",
+      material: "100% Bio-Washed Organic Cotton (240 GSM)",
+      image: "https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800&auto=format&fit=crop&q=80",
+      description: "Drop-shoulder relaxed streetwear silhouette crafted with 240 GSM organic combed cotton. High-density screen printed cosmic artwork resistant to 50+ washes.",
+    },
+  },
+  {
+    label: "Executive Collar Polo",
+    icon: "👔",
+    template: {
+      name: "Heritage Gold Crest Honeycomb Pique Polo",
+      categoryName: "Collar T-Shirts",
+      price: "899",
+      type: "custom_printing",
+      material: "100% Combed Pique Cotton (260 GSM Honeycomb)",
+      image: "https://images.unsplash.com/photo-1586363104862-3a5e2ab60d99?w=800&auto=format&fit=crop&q=80",
+      description: "Smart-casual luxury tailored with double-combed honeycomb knit and stay-flat ribbed collars. Features bespoke 3D metallic gold crest embroidery on chest.",
+    },
+  },
+  {
+    label: "Constellation Magic Mug",
+    icon: "☕",
+    template: {
+      name: "Midnight Constellation Heat Reveal Magic Mug",
+      categoryName: "Mugs",
+      price: "499",
+      type: "custom_printing",
+      material: "Thermo-Chromic Glazed Fine Ceramic (350ml)",
+      image: "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
+      description: "Sleek matte black finish at room temperature. Pouring in hot coffee reveals your custom night sky star map, personalized photo, and couple date.",
+    },
+  },
+  {
+    label: "Spotify Acrylic Keychain",
+    icon: "🔑",
+    template: {
+      name: "Scannable Spotify Waveform Optical Keychain",
+      categoryName: "Keychains",
+      price: "249",
+      type: "custom_printing",
+      material: "4mm High-Impact Cast Optical Acrylic & Steel Ring",
+      image: "https://images.unsplash.com/photo-1614064641938-3bbee52942c7?w=800&auto=format&fit=crop&q=80",
+      description: "Laser cut 4mm shatter-resistant cast optical acrylic with high-res album cover art and verified scannable Spotify code launching your special anthem.",
+    },
+  },
+];
 
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>(SEED_PRODUCTS);
   const [search, setSearch] = useState("");
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("all");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // New product form state
+  // Form State
   const [newName, setNewName] = useState("");
   const [newPrice, setNewPrice] = useState("");
-  const [newCategory, setNewCategory] = useState(SEED_CATEGORIES[0]?.name || "Customized T-Shirts");
-  const [newType, setNewType] = useState<"ready_made" | "custom_printing">("ready_made");
+  const [newCategory, setNewCategory] = useState("T-Shirts");
+  const [newType, setNewType] = useState<"ready_made" | "custom_printing">("custom_printing");
   const [newMaterial, setNewMaterial] = useState("100% Bio-Washed Combed Cotton");
   const [newImage, setNewImage] = useState("");
   const [newDescription, setNewDescription] = useState("");
+  const [newStock, setNewStock] = useState("50");
 
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
 
-  const filteredProducts = products.filter((p) =>
-    p.name.toLowerCase().includes(search.toLowerCase()) ||
-    (p.category_name && p.category_name.toLowerCase().includes(search.toLowerCase()))
-  );
+  // Initialize and synchronize with localStorage
+  useEffect(() => {
+    const loaded = getStoredProducts();
+    setProducts(loaded);
+
+    const handleSync = () => {
+      setProducts(getStoredProducts());
+    };
+
+    window.addEventListener("rooh_products_updated", handleSync);
+    return () => window.removeEventListener("rooh_products_updated", handleSync);
+  }, []);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  const persistProducts = (updated: Product[]) => {
+    setProducts(updated);
+    saveStoredProducts(updated);
+  };
+
+  const filteredProducts = products.filter((p) => {
+    const matchesSearch =
+      p.name.toLowerCase().includes(search.toLowerCase()) ||
+      (p.category_name && p.category_name.toLowerCase().includes(search.toLowerCase())) ||
+      (p.sku && p.sku.toLowerCase().includes(search.toLowerCase()));
+
+    const matchesCat =
+      selectedCategoryFilter === "all" ||
+      (p.category_name && p.category_name.toLowerCase() === selectedCategoryFilter.toLowerCase()) ||
+      (p.category_id && p.category_id.toLowerCase().includes(selectedCategoryFilter.toLowerCase()));
+
+    return matchesSearch && matchesCat;
+  });
 
   const openAddModal = () => {
     setEditingProductId(null);
     setNewName("");
-    setNewPrice("");
-    setNewCategory(SEED_CATEGORIES[0]?.name || "Customized T-Shirts");
-    setNewType("ready_made");
-    setNewMaterial("100% Bio-Washed Combed Cotton");
-    setNewImage("");
-    setNewDescription("");
+    setNewPrice("699");
+    setNewCategory(SEED_CATEGORIES[0]?.name || "T-Shirts");
+    setNewType("custom_printing");
+    setNewMaterial("100% Bio-Washed Combed Cotton (240 GSM)");
+    setNewImage("https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800&auto=format&fit=crop&q=80");
+    setNewDescription("Premium customized design with high-definition digital printing and bespoke text detailing.");
+    setNewStock("50");
     setIsModalOpen(true);
+  };
+
+  const applyPreset = (preset: PresetTemplate) => {
+    setNewName(preset.name);
+    setNewCategory(preset.categoryName);
+    setNewPrice(preset.price);
+    setNewType(preset.type);
+    setNewMaterial(preset.material);
+    setNewImage(preset.image);
+    setNewDescription(preset.description);
+    setNewStock("45");
   };
 
   const openEditModal = (p: Product) => {
     setEditingProductId(p.id);
     setNewName(p.name);
-    setNewPrice(String(p.selling_price));
-    setNewCategory(p.category_name || SEED_CATEGORIES[0]?.name || "Customized T-Shirts");
-    setNewType((p.product_type as "ready_made" | "custom_printing") || "ready_made");
-    setNewMaterial(p.material || "100% Bio-Washed Combed Cotton");
+    setNewPrice(String(p.selling_price || p.regular_price || 0));
+    setNewCategory(p.category_name || "T-Shirts");
+    setNewType((p.product_type as "ready_made" | "custom_printing") || "custom_printing");
+    setNewMaterial(p.material || "High Quality Fabric / Composite");
     setNewImage(p.primary_image || (typeof p.images?.[0] === "string" ? p.images[0] : p.images?.[0]?.image_url) || "");
-    setNewDescription(p.description || "");
+    setNewDescription(p.description || p.short_description || "");
+    setNewStock(String(p.stock_quantity ?? 50));
     setIsModalOpen(true);
   };
 
   const handleToggleActive = (id: string) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, is_active: !p.is_active } : p))
-    );
+    const updated = products.map((p) => (p.id === id ? { ...p, is_active: !p.is_active } : p));
+    persistProducts(updated);
+    showToast("Product visibility status toggled.");
   };
 
   const handleToggleFeatured = (id: string) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, is_featured: !p.is_featured } : p))
-    );
+    const updated = products.map((p) => (p.id === id ? { ...p, is_featured: !p.is_featured } : p));
+    persistProducts(updated);
+    showToast("Product featured badge updated.");
   };
 
   const handleDelete = (id: string) => {
-    if (confirm("Are you sure you want to remove this product from the catalog?")) {
-      setProducts((prev) => prev.filter((p) => p.id !== id));
+    if (confirm("Are you sure you want to remove this product from the storefront catalog?")) {
+      const updated = products.filter((p) => p.id !== id);
+      persistProducts(updated);
+      showToast("Product removed successfully.");
     }
   };
 
-  const handleAddProduct = (e: React.FormEvent) => {
+  const handleResetToDefaults = () => {
+    if (
+      confirm(
+        "Are you sure you want to reset your catalog to Rooh Vastr's curated default 20 designs (including all T-Shirts, Collar T-Shirts, Mugs, and Keychains)? Any custom products created locally will be replaced."
+      )
+    ) {
+      persistProducts(initialProducts);
+      showToast("Catalog reset to 20 fresh Rooh Vastr designs!");
+    }
+  };
+
+  const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
 
+    const matchingCategory = SEED_CATEGORIES.find(
+      (c) => c.name.toLowerCase() === newCategory.toLowerCase()
+    );
+    const catId = matchingCategory ? matchingCategory.id : `cat-${newCategory.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+
     if (editingProductId) {
-      setProducts((prev) =>
-        prev.map((p) => {
-          if (p.id !== editingProductId) return p;
-          const updatedImage: string =
-            newImage ||
-            p.primary_image ||
-            "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?q=80&w=800&auto=format&fit=crop";
-          return {
-            ...p,
-            name: newName,
-            selling_price: Number(newPrice),
-            regular_price: Number(newPrice),
-            category_name: newCategory,
-            product_type: newType,
-            material: newMaterial,
-            description: newDescription,
-            primary_image: updatedImage,
-            images: [
-              {
-                id: `img-${Date.now()}`,
-                product_id: p.id,
-                image_url: updatedImage,
-                display_order: 1,
-                is_primary: true as const,
-              },
-            ],
-          };
-        })
-      );
+      const updated = products.map((p) => {
+        if (p.id !== editingProductId) return p;
+        const photoUrl =
+          newImage ||
+          p.primary_image ||
+          "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800&auto=format&fit=crop&q=80";
+
+        return {
+          ...p,
+          name: newName,
+          category_id: catId,
+          category_name: newCategory,
+          selling_price: Number(newPrice),
+          regular_price: Number(newPrice),
+          product_type: newType,
+          material: newMaterial,
+          description: newDescription,
+          short_description: newDescription.slice(0, 120),
+          stock_quantity: Number(newStock) || 50,
+          primary_image: photoUrl,
+          images: [
+            {
+              id: `img-${Date.now()}`,
+              product_id: p.id,
+              image_url: photoUrl,
+              display_order: 1,
+              is_primary: true,
+            },
+          ],
+        };
+      });
+
+      persistProducts(updated);
       setIsModalOpen(false);
       setEditingProductId(null);
+      showToast("Product updated successfully.");
       return;
     }
 
+    // Creating brand new product
+    const newId = `prod-admin-${Date.now()}`;
+    const cleanSlug = `${newName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-4)}`;
+    const photoUrl =
+      newImage || "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800&auto=format&fit=crop&q=80";
+
     const created: Product = {
-      id: `p-${Date.now()}`,
+      id: newId,
       name: newName,
-      slug: newName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-      sku: `RV-NEW-${Math.floor(100 + Math.random() * 900)}`,
+      slug: cleanSlug,
+      sku: `RV-${newCategory.slice(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
+      category_id: catId,
       category_name: newCategory,
-      short_description: newDescription.slice(0, 100),
+      short_description: newDescription.slice(0, 120),
       description: newDescription,
-      regular_price: Number(newPrice),
+      regular_price: Math.round(Number(newPrice) * 1.5),
+      sale_price: Number(newPrice),
       selling_price: Number(newPrice),
+      compare_at_price: Math.round(Number(newPrice) * 1.5),
       product_type: newType,
       is_customizable: newType === "custom_printing",
       allow_customization: newType === "custom_printing",
       material: newMaterial,
+      stock_quantity: Number(newStock) || 50,
       is_active: true,
-      is_featured: false,
+      is_featured: true,
       is_bestseller: false,
       return_eligible: true,
+      occasions: ["Birthday", "Anniversary", "Just Because"],
+      recipients: ["For Him", "For Her", "For Friends"],
+      primary_image: photoUrl,
       images: [
         {
           id: `img-${Date.now()}`,
-          product_id: `p-${Date.now()}`,
-          image_url: newImage || "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=800&q=80",
+          product_id: newId,
+          image_url: photoUrl,
           display_order: 1,
           is_primary: true,
         },
       ],
-      primary_image: newImage || "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=800&q=80",
-      available_sizes: ["S", "M", "L", "XL", "XXL"],
+      available_sizes: newCategory.toLowerCase().includes("t-shirt") || newCategory.toLowerCase().includes("hoodie")
+        ? ["S", "M", "L", "XL", "XXL"]
+        : undefined,
     };
 
-    setProducts((prev) => [created, ...prev]);
+    persistProducts([created, ...products]);
     setIsModalOpen(false);
-
-    // Reset
-    setNewName("");
-    setNewPrice("");
-    setNewDescription("");
-    setNewImage("");
+    showToast(`Published "${created.name}" to the storefront!`);
   };
 
   return (
     <div className="space-y-8">
-      {/* Header */}
+      {/* Toast Alert */}
+      {toastMessage && (
+        <div className="fixed top-6 right-6 z-50 bg-[#6D1835] text-[#FAF7F2] px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold animate-in fade-in slide-in-from-top-4 duration-200">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          {toastMessage}
+        </div>
+      )}
+
+      {/* Header & Quick Action Buttons */}
       <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
         <div>
           <span className="text-xs uppercase font-bold text-[#6D1835] tracking-widest">
-            Storefront Catalog
+            Storefront Catalog Manager
           </span>
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#242124]">
             Manage Products ({products.length})
           </h1>
+          <p className="text-xs text-stone-500 mt-1">
+            Create, curate, and customize products. Changes sync live across the shop and homepage.
+          </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="px-5 py-2.5 bg-[#6D1835] hover:bg-[#521327] text-white text-xs font-bold rounded-2xl shadow-sm transition-all flex items-center gap-2 self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" /> Add New Product
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleResetToDefaults}
+            className="px-4 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-2xl transition-all flex items-center gap-1.5"
+            title="Restore catalog to the 20 fresh distinct designs"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-stone-500" /> Reset to 20 Fresh Designs
+          </button>
+
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="px-5 py-2.5 bg-[#6D1835] hover:bg-[#521327] text-white text-xs font-bold rounded-2xl shadow-sm transition-all flex items-center gap-2"
+          >
+            <Plus className="w-4 h-4" /> Add New Product
+          </button>
+        </div>
       </div>
 
-      {/* Filter / Search Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-stone-200/80 shadow-xs flex items-center gap-3">
-        <Search className="w-4 h-4 text-stone-400" />
-        <input
-          type="text"
-          placeholder="Search by product title or category..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full text-xs text-[#242124] focus:outline-none"
-        />
+      {/* Filters & Search Toolbar */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div className="md:col-span-8 bg-white p-3 rounded-2xl border border-stone-200/80 shadow-xs flex items-center gap-3">
+          <Search className="w-4 h-4 text-stone-400 ml-1" />
+          <input
+            type="text"
+            placeholder="Search by title, SKU (e.g. RV-COL), or category..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full text-xs text-[#242124] focus:outline-none"
+          />
+          {search && (
+            <button
+              onClick={() => setSearch("")}
+              className="text-stone-400 hover:text-stone-700 text-xs px-2"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+
+        <div className="md:col-span-4 bg-white p-3 rounded-2xl border border-stone-200/80 shadow-xs flex items-center gap-2">
+          <SlidersHorizontal className="w-4 h-4 text-stone-400 ml-1" />
+          <select
+            value={selectedCategoryFilter}
+            onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+            className="w-full text-xs text-[#242124] focus:outline-none bg-transparent"
+          >
+            <option value="all">All Categories ({products.length})</option>
+            {SEED_CATEGORIES.map((c) => {
+              const count = products.filter(
+                (p) =>
+                  p.category_name?.toLowerCase() === c.name.toLowerCase() ||
+                  p.category_id?.toLowerCase() === c.id.toLowerCase()
+              ).length;
+              return (
+                <option key={c.id} value={c.name}>
+                  {c.name} ({count})
+                </option>
+              );
+            })}
+          </select>
+        </div>
       </div>
 
       {/* Products Table Card */}
@@ -203,7 +410,7 @@ export default function AdminProductsPage() {
               <tr>
                 <th className="py-4 px-6">Product</th>
                 <th className="py-4 px-4">Category</th>
-                <th className="py-4 px-4">Type</th>
+                <th className="py-4 px-4">Fulfillment Type</th>
                 <th className="py-4 px-4">Price</th>
                 <th className="py-4 px-4 text-center">Featured</th>
                 <th className="py-4 px-4 text-center">Status</th>
@@ -211,121 +418,172 @@ export default function AdminProductsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
-              {filteredProducts.map((p) => {
-                const img = p.primary_image || p.images?.[0]?.image_url || "/placeholder.jpg";
-                return (
-                  <tr key={p.id} className="hover:bg-stone-50/70 transition-colors">
-                    {/* Image & Title */}
-                    <td className="py-4 px-6 flex items-center gap-3">
-                      <div className="relative w-12 h-14 rounded-xl overflow-hidden bg-stone-100 flex-shrink-0 border border-stone-200">
-                        <Image src={img} alt={p.name} fill className="object-cover" />
-                      </div>
-                      <div>
-                        <p className="font-bold text-[#242124] line-clamp-1 max-w-xs">{p.name}</p>
-                        <p className="text-[10px] text-stone-400 font-mono">{p.sku}</p>
-                      </div>
-                    </td>
+              {filteredProducts.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-stone-400">
+                    <Package className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                    No products found matching your filter criteria.
+                  </td>
+                </tr>
+              ) : (
+                filteredProducts.map((p) => {
+                  const img = p.primary_image || p.images?.[0]?.image_url || "/placeholder.jpg";
+                  return (
+                    <tr key={p.id} className="hover:bg-stone-50/70 transition-colors">
+                      {/* Image & Title */}
+                      <td className="py-4 px-6 flex items-center gap-3">
+                        <div className="relative w-12 h-14 rounded-xl overflow-hidden bg-stone-100 flex-shrink-0 border border-stone-200">
+                          <Image src={img} alt={p.name} fill className="object-cover" />
+                        </div>
+                        <div>
+                          <p className="font-bold text-[#242124] line-clamp-1 max-w-xs">{p.name}</p>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <span className="text-[10px] text-stone-400 font-mono">{p.sku}</span>
+                            <span className="text-[10px] text-stone-400">•</span>
+                            <span className="text-[10px] text-stone-400">Stock: {p.stock_quantity ?? 50}</span>
+                          </div>
+                        </div>
+                      </td>
 
-                    {/* Category */}
-                    <td className="py-4 px-4 text-stone-600 font-medium">
-                      {p.category_name || "Apparel"}
-                    </td>
-
-                    {/* Type Badge */}
-                    <td className="py-4 px-4">
-                      {p.is_customizable ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#6D1835]/10 text-[#6D1835] border border-[#6D1835]/20 flex items-center gap-1 w-fit">
-                          <Sparkles className="w-2.5 h-2.5" /> Custom POD
+                      {/* Category */}
+                      <td className="py-4 px-4 text-stone-600 font-medium">
+                        <span className="px-2.5 py-1 rounded-lg bg-[#FAF7F2] text-[#6D1835] font-semibold text-[11px] border border-stone-200/60">
+                          {p.category_name || "Apparel"}
                         </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-700 w-fit">
-                          Ready to Wear
-                        </span>
-                      )}
-                    </td>
+                      </td>
 
-                    {/* Price */}
-                    <td className="py-4 px-4 font-bold text-[#242124]">
-                      {formatPrice(p.selling_price || p.regular_price)}
-                    </td>
+                      {/* Type Badge */}
+                      <td className="py-4 px-4">
+                        {p.is_customizable ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#6D1835]/10 text-[#6D1835] border border-[#6D1835]/20 flex items-center gap-1 w-fit">
+                            <Sparkles className="w-2.5 h-2.5" /> Bespoke POD
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-700 w-fit">
+                            Ready to Wear
+                          </span>
+                        )}
+                      </td>
 
-                    {/* Featured toggle */}
-                    <td className="py-4 px-4 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleFeatured(p.id)}
-                        className={`w-5 h-5 rounded-md inline-flex items-center justify-center transition-colors ${
-                          p.is_featured
-                            ? "bg-amber-400 text-amber-950"
-                            : "bg-stone-100 text-stone-300 hover:bg-stone-200"
-                        }`}
-                      >
-                        ★
-                      </button>
-                    </td>
+                      {/* Price */}
+                      <td className="py-4 px-4 font-bold text-[#242124]">
+                        {formatPrice(p.selling_price || p.regular_price)}
+                        {p.regular_price && p.regular_price > (p.selling_price || 0) && (
+                          <span className="ml-1.5 text-[10px] font-normal text-stone-400 line-through">
+                            ₹{p.regular_price}
+                          </span>
+                        )}
+                      </td>
 
-                    {/* Active toggle */}
-                    <td className="py-4 px-4 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleActive(p.id)}
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all ${
-                          p.is_active
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-stone-200 text-stone-500"
-                        }`}
-                      >
-                        {p.is_active ? "Active" : "Draft"}
-                      </button>
-                    </td>
-
-                    {/* Actions */}
-                    <td className="py-4 px-6 text-right">
-                      <div className="flex items-center justify-end gap-1">
+                      {/* Featured toggle */}
+                      <td className="py-4 px-4 text-center">
                         <button
                           type="button"
-                          onClick={() => openEditModal(p)}
-                          className="text-stone-400 hover:text-[#6D1835] transition-colors p-1"
-                          title="Edit product & photo"
+                          onClick={() => handleToggleFeatured(p.id)}
+                          className={`w-6 h-6 rounded-lg inline-flex items-center justify-center transition-colors ${
+                            p.is_featured
+                              ? "bg-amber-400 text-amber-950 font-bold"
+                              : "bg-stone-100 text-stone-300 hover:bg-stone-200"
+                          }`}
+                          title="Toggle Featured"
                         >
-                          <Edit className="w-4 h-4" />
+                          ★
                         </button>
+                      </td>
+
+                      {/* Active toggle */}
+                      <td className="py-4 px-4 text-center">
                         <button
                           type="button"
-                          onClick={() => handleDelete(p.id)}
-                          className="text-stone-400 hover:text-rose-600 transition-colors p-1"
-                          title="Delete product"
+                          onClick={() => handleToggleActive(p.id)}
+                          className={`px-3 py-1 rounded-full text-[10px] font-bold transition-all ${
+                            p.is_active
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-stone-200 text-stone-500"
+                          }`}
+                          title="Click to toggle Active/Draft"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          {p.is_active ? "Active" : "Draft"}
                         </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                      </td>
+
+                      {/* Actions */}
+                      <td className="py-4 px-6 text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(p)}
+                            className="p-1.5 rounded-lg text-stone-400 hover:text-[#6D1835] hover:bg-stone-100 transition-colors"
+                            title="Edit product details"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(p.id)}
+                            className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                            title="Delete product"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Add Product Modal */}
+      {/* Add / Edit Product Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 space-y-6 shadow-2xl border border-stone-200">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 space-y-6 shadow-2xl border border-stone-200 max-h-[90vh] overflow-y-auto my-8">
             <div className="flex justify-between items-center border-b border-stone-100 pb-3">
-              <h2 className="font-serif text-xl font-bold text-[#242124]">
-                {editingProductId ? "Edit Catalog Product" : "Create New Catalog Product"}
-              </h2>
+              <div>
+                <h2 className="font-serif text-xl font-bold text-[#242124]">
+                  {editingProductId ? "Edit Catalog Product" : "Create New Catalog Product"}
+                </h2>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Design fresh items for T-Shirts, Collar Polos, Mugs, Keychains & Gifts.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="text-stone-400 hover:text-stone-700"
+                className="text-stone-400 hover:text-stone-700 p-1 rounded-lg"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleAddProduct} className="space-y-4">
+            {/* Quick Presets Bar (Shown on Add) */}
+            {!editingProductId && (
+              <div className="bg-[#FAF7F2] p-3.5 rounded-2xl border border-stone-200/80">
+                <span className="text-[11px] font-bold text-[#6D1835] uppercase tracking-wider block mb-2">
+                  ⚡ 1-Click Design Presets (Autofills details for quick creation)
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {DESIGN_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => applyPreset(preset.template)}
+                      className="px-2.5 py-2 bg-white hover:bg-[#6D1835] hover:text-white text-[#242124] rounded-xl border border-stone-200 text-[11px] font-semibold text-left transition-all flex items-center gap-1.5 shadow-2xs group"
+                    >
+                      <span className="text-base group-hover:scale-110 transition-transform">
+                        {preset.icon}
+                      </span>
+                      <span className="truncate">{preset.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveProduct} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-stone-700 mb-1">
                   Product Title *
@@ -340,7 +598,7 @@ export default function AdminProductsPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-stone-700 mb-1">
                     Selling Price (₹) *
@@ -348,7 +606,8 @@ export default function AdminProductsPage() {
                   <input
                     type="number"
                     required
-                    placeholder="999"
+                    min={1}
+                    placeholder="699"
                     value={newPrice}
                     onChange={(e) => setNewPrice(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
@@ -371,29 +630,43 @@ export default function AdminProductsPage() {
                     ))}
                   </select>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-stone-700 mb-1">
-                    Product Fulfillment Type *
+                    Stock Inventory *
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newStock}
+                    onChange={(e) => setNewStock(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">
+                    Fulfillment Workflow *
                   </label>
                   <select
                     value={newType}
                     onChange={(e) => setNewType(e.target.value as any)}
                     className="w-full px-3 py-2.5 bg-[#FAF7F2] border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
                   >
-                    <option value="ready_made">Ready to Wear (Direct Cart/Checkout)</option>
-                    <option value="custom_printing">Bespoke Custom POD (Proof Approval)</option>
+                    <option value="custom_printing">Bespoke Custom POD (Photo/Text Proof)</option>
+                    <option value="ready_made">Ready-to-Wear (Standard Direct Purchase)</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-stone-700 mb-1">
-                    Fabric / Material
+                    Fabric / Material Specifications
                   </label>
                   <input
                     type="text"
+                    placeholder="e.g. 260 GSM Honeycomb Pique Cotton"
                     value={newMaterial}
                     onChange={(e) => setNewMaterial(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
@@ -402,21 +675,21 @@ export default function AdminProductsPage() {
               </div>
 
               <ImageUploadField
-                label="Product Photo / Image"
+                label="Product Image (Upload File or Paste Unsplash URL)"
                 value={newImage}
                 onChange={setNewImage}
                 folder="products"
                 aspectRatio="square"
-                hint="Upload a high-res photo (JPG, PNG, WebP) directly from your device, or paste a CDN/Unsplash link."
+                hint="Upload directly from device, or paste a high-resolution Unsplash/CDN link."
               />
 
               <div>
                 <label className="block text-xs font-bold text-stone-700 mb-1">
-                  Product Story & Description
+                  Product Story & Emotion Description
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="Detail the emotion, fabric touch, and occasion suitability..."
+                  placeholder="Describe the craft, design aesthetic, occasion suitability..."
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
@@ -426,8 +699,9 @@ export default function AdminProductsPage() {
               <div className="flex gap-3 pt-3">
                 <button
                   type="submit"
-                  className="flex-1 py-3 px-4 bg-[#6D1835] hover:bg-[#521327] text-white font-bold text-xs rounded-xl shadow-md transition-all"
+                  className="flex-1 py-3 px-4 bg-[#6D1835] hover:bg-[#521327] text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5"
                 >
+                  <Check className="w-4 h-4" />
                   {editingProductId ? "Save Changes" : "Publish to Catalog"}
                 </button>
                 <button

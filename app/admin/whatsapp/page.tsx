@@ -30,6 +30,7 @@ import {
   Wifi,
   PhoneCall,
 } from "lucide-react";
+import WhatsAppQuickSend from "@/components/admin/WhatsAppQuickSend";
 
 interface Recipient {
   id: string;
@@ -133,7 +134,7 @@ const DEFAULT_FAQS: FAQTrigger[] = [
 
 export default function WhatsAppMarketingAdmin() {
   const [activeTab, setActiveTab] = useState<
-    "scanner" | "broadcast" | "spintax" | "chatbot" | "safety"
+    "scanner" | "direct" | "broadcast" | "spintax" | "chatbot" | "safety"
   >("scanner");
 
   // QR Scanner State
@@ -420,6 +421,18 @@ export default function WhatsAppMarketingAdmin() {
         >
           <QrCode className="w-4 h-4" />
           📱 QR Scanner &amp; Linked Device
+        </button>
+
+        <button
+          onClick={() => setActiveTab("direct")}
+          className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition whitespace-nowrap ${
+            activeTab === "direct"
+              ? "border-[#541223] text-[#541223]"
+              : "border-transparent text-stone-500 hover:text-stone-800"
+          }`}
+        >
+          <Send className="w-4 h-4 text-emerald-700" />
+          📩 Direct Send (Random Number)
         </button>
 
         <button
@@ -763,7 +776,14 @@ export default function WhatsAppMarketingAdmin() {
         </div>
       )}
 
-      {/* ================= TAB 2: AI ANTI-BAN BROADCASTER ================= */}
+      {/* ================= TAB 2: DIRECT SEND (RANDOM NUMBER + TEMPLATE) ================= */}
+      {activeTab === "direct" && (
+        <WhatsAppQuickSend
+          onMessageDispatched={() => setDailyQuotaUsed((prev) => prev + 1)}
+        />
+      )}
+
+      {/* ================= TAB 3: AI ANTI-BAN BROADCASTER ================= */}
       {activeTab === "broadcast" && (
         <div className="space-y-6">
           {/* Campaign Setup Card */}

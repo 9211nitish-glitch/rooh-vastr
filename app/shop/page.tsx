@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect, Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
-import { SEED_PRODUCTS } from "@/lib/data/store-data";
+import { SEED_PRODUCTS, getStoredProducts } from "@/lib/data/store-data";
 import ProductCard from "@/components/storefront/ProductCard";
 import DualPromoBanners from "@/components/storefront/DualPromoBanners";
 import { 
@@ -24,6 +24,7 @@ import {
 // Canonical Category Definitions
 const CATEGORY_DEFINITIONS = [
   { id: "t-shirts", label: "T-Shirts" },
+  { id: "collar-tshirts", label: "Collar T-Shirts" },
   { id: "mugs", label: "Mugs" },
   { id: "cushions", label: "Cushions" },
   { id: "keychains", label: "Keychains" },
@@ -36,6 +37,7 @@ const CATEGORY_DEFINITIONS = [
 
 export const normalizeCategory = (cat: string): string => {
   const c = cat.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (c.includes("collar") || c.includes("polo")) return "collar-tshirts";
   if (c.includes("tshirt") || c.includes("tee")) return "t-shirts";
   if (c.includes("mug")) return "mugs";
   if (c.includes("cushion") || c.includes("pillow")) return "cushions";
@@ -93,10 +95,34 @@ function ShopCatalog() {
   const categoryParam = searchParams.get("category");
   const searchQueryParam = searchParams.get("search");
 
+  const [allProducts, setAllProducts] = useState<any[]>(SEED_PRODUCTS);
+
+  useEffect(() => {
+    const loadProducts = () => {
+      try {
+        const stored = getStoredProducts();
+        if (stored && stored.length > 0) {
+          setAllProducts(stored);
+        }
+      } catch (e) {
+        console.error("Failed to load products in shop:", e);
+      }
+    };
+    loadProducts();
+
+    const handleUpdate = () => loadProducts();
+    window.addEventListener("rooh_products_updated", handleUpdate);
+    window.addEventListener("storage", handleUpdate);
+    return () => {
+      window.removeEventListener("rooh_products_updated", handleUpdate);
+      window.removeEventListener("storage", handleUpdate);
+    };
+  }, []);
+
   // Dynamic Category Counts
   const categoriesList = useMemo(() => {
     return CATEGORY_DEFINITIONS.map((cat) => {
-      const count = SEED_PRODUCTS.filter((p) => {
+      const count = allProducts.filter((p) => {
         const prodCat = normalizeCategory(
           `${p.category_id || ""} ${p.category_name || ""} ${p.slug || ""}`
         );
@@ -104,7 +130,7 @@ function ShopCatalog() {
       }).length;
       return { ...cat, count };
     });
-  }, []);
+  }, [allProducts]);
 
   const initialCat = useMemo(() => {
     if (!categoryParam) return [];
@@ -219,7 +245,7 @@ function ShopCatalog() {
 
   // Filter and sort products
   const filteredProducts = useMemo(() => {
-    return SEED_PRODUCTS.filter((product) => {
+    return allProducts.filter((product) => {
       // Category filter
       if (selectedCategories.length > 0) {
         const prodCat = normalizeCategory(
@@ -297,6 +323,7 @@ function ShopCatalog() {
       return 0; // featured default
     });
   }, [
+    allProducts,
     selectedCategories,
     selectedPriceRange,
     activePriceChip,

@@ -1,31 +1,51 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Product } from "@/lib/types";
+import { getStoredProducts } from "@/lib/data/store-data";
 import ProductCard from "./ProductCard";
 
 interface BestsellingProductsSectionProps {
   products: Product[];
 }
 
-export default function BestsellingProductsSection({ products }: BestsellingProductsSectionProps) {
+export default function BestsellingProductsSection({ products: initialProducts }: BestsellingProductsSectionProps) {
+  const [productList, setProductList] = useState<Product[]>(initialProducts);
   const [activeTab, setActiveTab] = useState<"bestsellers" | "new" | "sale">("bestsellers");
+
+  useEffect(() => {
+    const syncProducts = () => {
+      try {
+        const stored = getStoredProducts();
+        if (stored && stored.length > 0) {
+          setProductList(stored as unknown as Product[]);
+        }
+      } catch (e) {
+        console.error("Failed to sync bestsellers:", e);
+      }
+    };
+    syncProducts();
+
+    window.addEventListener("rooh_products_updated", syncProducts);
+    window.addEventListener("storage", syncProducts);
+    return () => {
+      window.removeEventListener("rooh_products_updated", syncProducts);
+      window.removeEventListener("storage", syncProducts);
+    };
+  }, []);
 
   // Filter based on active tab
   const displayedProducts = React.useMemo(() => {
     if (activeTab === "bestsellers") {
-      // First 6 products match the 6 bestselling items in Image 1
-      return products.slice(0, 6);
+      return productList.slice(0, 6);
     } else if (activeTab === "new") {
-      // Rotate or take new products
-      return [...products].reverse().slice(0, 6);
+      return [...productList].reverse().slice(0, 6);
     } else {
-      // On sale products (with highest discount)
-      return products.filter((p) => p.selling_price !== undefined && p.regular_price > p.selling_price).slice(0, 6);
+      return productList.filter((p) => p.selling_price !== undefined && p.regular_price > p.selling_price).slice(0, 6);
     }
-  }, [activeTab, products]);
+  }, [activeTab, productList]);
 
   return (
     <section className="py-12 md:py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">

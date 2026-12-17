@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import { SEED_PRODUCTS, SEED_REVIEWS } from "@/lib/data/store-data";
 import ProductDetailClient from "@/components/storefront/ProductDetailClient";
+import DynamicProductLoader from "@/components/storefront/DynamicProductLoader";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -22,7 +23,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   if (!product) {
     return {
-      title: "Product Not Found | Rooh Vastr",
+      title: "Custom Gift Product | Rooh Vastr",
+      description: "Customized gifting apparel and lifestyle merchandise by Rooh Vastr",
     };
   }
 
@@ -49,7 +51,8 @@ export default async function ProductPage({ params }: Props) {
   const product = SEED_PRODUCTS.find((p) => p.slug === slug);
 
   if (!product) {
-    notFound();
+    // Allows newly created products from Admin (stored in client storage) to load cleanly
+    return <DynamicProductLoader slug={slug} />;
   }
 
   // Related products from same category or fallback
