@@ -152,17 +152,20 @@ function readLocalStorageString(key: string): string {
   }
 }
 
-function generateSpintaxSamples(text: string): string[] {
-  const parse = (input: string, name: string) => {
+function generateSpintaxSamples(text: string, seed = 0): string[] {
+  const parse = (input: string, name: string, sampleIdx: number) => {
+    let slot = 0;
     const result = input.replace(/\{([^}]+)\}/g, (_match, choices: string) => {
       const parts = choices.split("|");
-      return parts[Math.floor(Math.random() * parts.length)];
+      const pick = parts[(sampleIdx + slot + seed) % parts.length];
+      slot += 1;
+      return pick;
     });
     return result.replace(/\{name\}/g, name);
   };
 
   const names = ["Rohan", "Priya", "Amit", "Sneha", "Vikram"];
-  return names.map((n) => parse(text, n));
+  return names.map((n, idx) => parse(text, n, idx));
 }
 
 export default function WhatsAppMarketingAdmin() {
@@ -229,10 +232,10 @@ export default function WhatsAppMarketingAdmin() {
     "{Namaste|Hello|Hey|Pranam} {name} ji! 🙏 {Aapke liye hum laye hain|Humne specially unlock kiya hai|Ek special surprise ready hai} Rooh Vastr par flat 20% discount. {Free 3D preview dekhne ke liye yahan reply karein|Apna photo share karke 3D mockup payein}!"
   );
   const [spintaxRefreshTick, setSpintaxRefreshTick] = useState(0);
-  const spintaxSamples = useMemo(() => {
-    void spintaxRefreshTick;
-    return generateSpintaxSamples(spintaxInput);
-  }, [spintaxInput, spintaxRefreshTick]);
+  const spintaxSamples = useMemo(
+    () => generateSpintaxSamples(spintaxInput, spintaxRefreshTick),
+    [spintaxInput, spintaxRefreshTick]
+  );
 
   // Chatbot State
   const [faqs, setFaqs] = useState<FAQTrigger[]>(DEFAULT_FAQS);
