@@ -1,13 +1,23 @@
 "use client";
 
 import React, { useState } from "react";
-import { Sparkles, X, Gift, ArrowRight, Loader2 } from "lucide-react";
+import { Sparkles, X, Gift, ArrowRight, Loader2, ExternalLink } from "lucide-react";
 import Link from "next/link";
-import { SEED_PRODUCTS } from "@/lib/data/store-data";
+import Image from "next/image";
 
 interface GiftFinderModalProps {
   isOpen: boolean;
   onClose: () => void;
+}
+
+interface SuggestedProduct {
+  id: string;
+  name: string;
+  slug: string;
+  price: number;
+  category_name?: string;
+  primary_image?: string;
+  reason?: string;
 }
 
 export default function GiftFinderModal({ isOpen, onClose }: GiftFinderModalProps) {
@@ -17,6 +27,7 @@ export default function GiftFinderModal({ isOpen, onClose }: GiftFinderModalProp
   const [notes, setNotes] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [recommendationText, setRecommendationText] = useState<string | null>(null);
+  const [recommendedProducts, setRecommendedProducts] = useState<SuggestedProduct[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -41,17 +52,25 @@ export default function GiftFinderModal({ isOpen, onClose }: GiftFinderModalProp
       const data = await res.json();
       if (data.recommendation) {
         setRecommendationText(data.recommendation);
+        setRecommendedProducts(Array.isArray(data.products) ? data.products : []);
       } else {
         setRecommendationText(
           "Here are our curated gifts that express heartfelt emotion: personalized photo mugs, embroidered coordinate hoodies, and custom frames!"
         );
+        setRecommendedProducts([]);
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
-      setError("Unable to generate suggestions right now. Please browse our collections.");
+      setError("Unable to generate suggestions right now. Please try again.");
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleReset = () => {
+    setRecommendationText(null);
+    setRecommendedProducts([]);
+    setError(null);
   };
 
   return (
@@ -60,7 +79,7 @@ export default function GiftFinderModal({ isOpen, onClose }: GiftFinderModalProp
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 text-gray-400 hover:text-gray-700 p-1"
+          className="absolute top-4 right-4 text-gray-400 hover:text-gray-700 p-1 cursor-pointer"
           aria-label="Close modal"
         >
           <X className="w-5 h-5" />
@@ -79,7 +98,7 @@ export default function GiftFinderModal({ isOpen, onClose }: GiftFinderModalProp
           Find the Perfect Heartfelt Gift
         </h3>
         <p className="text-xs text-gray-600 mt-1 mb-6">
-          Tell us about the person and the moment. Our Gemini AI engine scans our catalog to suggest emotionally matched apparel and custom gift pieces.
+          Tell us about the person and the moment. Our AI Gift Finder scans our catalog to suggest emotionally matched apparel and custom gift pieces.
         </p>
 
         {!recommendationText ? (
@@ -147,12 +166,12 @@ export default function GiftFinderModal({ isOpen, onClose }: GiftFinderModalProp
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 px-4 rounded-xl bg-[#6D1835] text-white text-xs font-bold hover:bg-[#4F1026] flex items-center justify-center gap-2 shadow-md transition-colors"
+              className="w-full py-3 px-4 rounded-xl bg-[#6D1835] text-white text-xs font-bold hover:bg-[#4F1026] flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer disabled:opacity-60"
             >
               {isLoading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Consulting Gemini AI...</span>
+                  <span>Finding Best Gift Matches...</span>
                 </>
               ) : (
                 <>
@@ -167,16 +186,66 @@ export default function GiftFinderModal({ isOpen, onClose }: GiftFinderModalProp
             <h4 className="font-serif font-bold text-sm text-[#6D1835]">
               Tailored Suggestions by Rooh Vastr AI:
             </h4>
-            
+
             <div className="p-4 bg-white rounded-xl border border-[#EAE0D5] shadow-xs text-xs text-gray-800 leading-relaxed whitespace-pre-line">
               {recommendationText}
             </div>
 
+            {/* Clickable Recommended Product Cards */}
+            {recommendedProducts.length > 0 && (
+              <div className="space-y-2.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 block">
+                  Recommended Catalog Picks ({recommendedProducts.length})
+                </span>
+                <div className="space-y-2.5">
+                  {recommendedProducts.map((item) => (
+                    <Link
+                      key={item.id}
+                      href={`/product/${item.slug}`}
+                      onClick={onClose}
+                      className="flex items-center gap-3 p-3 rounded-xl bg-white border border-[#EAE0D5] hover:border-[#6D1835] shadow-2xs transition-all group"
+                    >
+                      <div className="relative w-16 h-16 rounded-lg overflow-hidden bg-stone-100 shrink-0 border border-stone-200">
+                        <Image
+                          src={
+                            item.primary_image ||
+                            "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=400&auto=format&fit=crop&q=80"
+                          }
+                          alt={item.name}
+                          fill
+                          sizes="64px"
+                          className="object-cover group-hover:scale-105 transition-transform"
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#242124] truncate group-hover:text-[#6D1835]">
+                            {item.name}
+                          </span>
+                          <span className="text-xs font-bold text-[#6D1835] shrink-0">
+                            ₹{item.price}
+                          </span>
+                        </div>
+                        {item.reason && (
+                          <p className="text-[11px] text-stone-600 line-clamp-2 mt-0.5">
+                            {item.reason}
+                          </p>
+                        )}
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#6D1835] mt-1">
+                          View &amp; Personalize <ExternalLink className="w-2.5 h-2.5" />
+                        </span>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="pt-2 flex gap-3">
               <button
                 type="button"
-                onClick={() => setRecommendationText(null)}
-                className="flex-1 py-2.5 rounded-xl border border-[#6D1835] text-[#6D1835] text-xs font-semibold hover:bg-[#6D1835]/5"
+                onClick={handleReset}
+                className="flex-1 py-2.5 rounded-xl border border-[#6D1835] text-[#6D1835] text-xs font-semibold hover:bg-[#6D1835]/5 cursor-pointer"
               >
                 Try Another Persona
               </button>
