@@ -94,6 +94,8 @@ function ShopCatalog() {
   const searchParams = useSearchParams();
   const categoryParam = searchParams.get("category");
   const searchQueryParam = searchParams.get("search");
+  const occasionParam = searchParams.get("occasion");
+  const maxPriceParam = searchParams.get("maxPrice");
 
   const [allProducts, setAllProducts] = useState<any[]>(SEED_PRODUCTS);
 
@@ -137,11 +139,20 @@ function ShopCatalog() {
     return [normalizeCategory(categoryParam)];
   }, [categoryParam]);
 
+  const initialMaxPrice = useMemo(() => {
+    const parsed = maxPriceParam ? Number(maxPriceParam) : NaN;
+    return !Number.isNaN(parsed) && parsed > 0 ? parsed : 2000;
+  }, [maxPriceParam]);
+
   // Filter States
   const [selectedCategories, setSelectedCategories] = useState<string[]>(initialCat);
-  const [selectedPriceRange, setSelectedPriceRange] = useState<number>(2000);
-  const [activePriceChip, setActivePriceChip] = useState<string | null>(null);
-  const [selectedOccasions, setSelectedOccasions] = useState<string[]>([]);
+  const [selectedPriceRange, setSelectedPriceRange] = useState<number>(initialMaxPrice);
+  const [activePriceChip, setActivePriceChip] = useState<string | null>(() =>
+    initialMaxPrice <= 500 ? "₹0 – ₹500" : null
+  );
+  const [selectedOccasions, setSelectedOccasions] = useState<string[]>(() =>
+    occasionParam ? [occasionParam] : []
+  );
   const [selectedRecipients, setSelectedRecipients] = useState<string[]>([]);
   const [selectedColor, setSelectedColor] = useState<string | null>(null);
   const [inStockOnly, setInStockOnly] = useState<boolean>(false);
@@ -149,12 +160,25 @@ function ShopCatalog() {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState<boolean>(false);
 
-  // Sync category param if URL changes
+  // Sync URL filter params if URL changes
   useEffect(() => {
-    if (categoryParam) {
-      setSelectedCategories([normalizeCategory(categoryParam)]);
-    }
-  }, [categoryParam]);
+    const t = setTimeout(() => {
+      if (categoryParam) {
+        setSelectedCategories([normalizeCategory(categoryParam)]);
+      }
+      if (occasionParam) {
+        setSelectedOccasions([occasionParam]);
+      }
+      if (maxPriceParam) {
+        const parsed = Number(maxPriceParam);
+        if (!Number.isNaN(parsed) && parsed > 0) {
+          setSelectedPriceRange(parsed);
+          setActivePriceChip(parsed <= 500 ? "₹0 – ₹500" : null);
+        }
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, [categoryParam, occasionParam, maxPriceParam]);
 
   // Reset page when filters change
   useEffect(() => {
