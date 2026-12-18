@@ -50,7 +50,7 @@ export default function DualPromoBanners() {
             <div className="absolute right-3 sm:right-6 bottom-3 top-3 w-40 sm:w-48 flex items-center justify-center pointer-events-none">
               <div className="relative w-full aspect-square bg-[#FAF7F2] rounded-2xl p-2.5 shadow-md border border-white/10 rotate-3 group-hover:rotate-0 transition-transform duration-500 overflow-hidden flex items-center justify-center">
                 <Image
-                  src="https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=400&q=80"
+                  src="/images/landing/hero-apparel-story.jpg"
                   alt="Custom Print Mockup"
                   fill
                   sizes="(max-width: 640px) 160px, 200px"
@@ -94,7 +94,7 @@ export default function DualPromoBanners() {
             <div className="absolute right-3 sm:right-6 bottom-3 top-3 w-40 sm:w-48 flex items-center justify-center pointer-events-none">
               <div className="relative w-full aspect-square bg-[#FAF7F2] rounded-2xl p-2.5 shadow-md border border-white/10 -rotate-3 group-hover:rotate-0 transition-transform duration-500 overflow-hidden flex items-center justify-center">
                 <Image
-                  src="https://images.unsplash.com/photo-1549465220-1a8b9238cd48?auto=format&fit=crop&w=400&q=80"
+                  src="/images/landing/hero-festive-corporate.jpg"
                   alt="Corporate Merchandise Kit"
                   fill
                   sizes="(max-width: 640px) 160px, 200px"

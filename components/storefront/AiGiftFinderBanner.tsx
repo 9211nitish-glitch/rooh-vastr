@@ -20,8 +20,8 @@ export default function AiGiftFinderBanner() {
             <div className="lg:col-span-3 flex justify-center lg:justify-start">
               <div className="relative w-44 h-36 sm:w-52 sm:h-40 rounded-xl overflow-hidden shadow-sm flex items-center justify-center bg-white/60 border border-white">
                 <Image
-                  src="https://images.unsplash.com/photo-1549465220-1a8b9238cd48?q=80&w=600&auto=format&fit=crop"
-                  alt="Gift Boxes"
+                  src="/images/landing/promo-gifting-curated.jpg"
+                  alt="Curated Rooh Vastr Gift Boxes"
                   fill
                   sizes="240px"
                   className="object-cover"
