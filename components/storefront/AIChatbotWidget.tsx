@@ -3,27 +3,44 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import {
   Sparkles,
-  MessageSquare,
   X,
   Send,
-  Phone,
   CheckCircle2,
   Package,
-  HelpCircle,
   Gift,
   ExternalLink,
   Bot,
-  User,
-  ShoppingBag,
   RefreshCw,
   Clock,
-  ArrowRight
+  ArrowRight,
 } from "lucide-react";
-import { ChatLead, ChatMessage } from "@/lib/types";
+import { ChatLead, ChatMessage, ChatProductItem } from "@/lib/types";
+import { SEED_PRODUCTS } from "@/lib/data/store-data";
 
 const WHATSAPP_NUM = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "919654861504";
+
+const WELCOME_SLUGS = [
+  "midnight-constellation-magic-mug",
+  "aura-mandala-oversized-tee",
+  "roman-numeral-embroidered-hoodie",
+];
+
+const WELCOME_PRODUCTS: ChatProductItem[] = WELCOME_SLUGS.map((slug) =>
+  SEED_PRODUCTS.find((p) => p.slug === slug)
+)
+  .filter((p): p is NonNullable<typeof p> => Boolean(p))
+  .map((prod) => ({
+    id: prod.id,
+    name: prod.name,
+    slug: prod.slug,
+    price: prod.selling_price || prod.sale_price || prod.regular_price || 0,
+    regular_price: prod.regular_price || prod.compare_at_price || null,
+    primary_image: prod.primary_image || prod.images?.[0]?.image_url || "",
+    category_name: prod.category_name,
+  }));
 
 // Helper to render chat message cleanly without raw markdown ** stars
 function renderFormattedMessage(text: string, isUser: boolean) {
@@ -39,7 +56,6 @@ function renderFormattedMessage(text: string, isUser: boolean) {
     const isBullet = trimmed.startsWith("• ") || trimmed.startsWith("- ") || trimmed.startsWith("* ");
     const cleanLine = isBullet ? trimmed.replace(/^([•\-\*]\s*)/, "") : line;
 
-    // Parse **bold text**
     const segments = cleanLine.split(/(\*\*.*?\*\*)/g);
 
     const formattedContent = segments.map((seg, segIdx) => {
@@ -60,7 +76,9 @@ function renderFormattedMessage(text: string, isUser: boolean) {
     if (isBullet) {
       return (
         <div key={lineIdx} className="flex items-start gap-1.5 my-1">
-          <span className={`text-[11px] leading-tight mt-0.5 ${isUser ? "text-stone-200" : "text-[#541223] font-bold"}`}>•</span>
+          <span className={`text-[11px] leading-tight mt-0.5 ${isUser ? "text-stone-200" : "text-[#541223] font-bold"}`}>
+            •
+          </span>
           <div className="flex-1">{formattedContent}</div>
         </div>
       );
@@ -78,69 +96,46 @@ const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: "msg-welcome-1",
     sender: "bot",
-    text: "Namaste! 🙏 Rooh Vastr AI Assistant me aapka swagat hai. Personalized gifts, live rates ya custom orders ke liye batayein!",
+    text: "Namaste! Rooh Vastr AI Assistant me aapka swagat hai. Personalized gifts, live rates ya custom 3D preview ke liye batayein!",
     time: "Just now",
     quickActions: [
       "Suggest a Gift 🎁",
-      "Custom T-Shirt (₹499) 👕",
-      "Magic Photo Mug (₹499) ☕",
+      "Gifts Under ₹500 🏷️",
+      "Custom T-Shirts 👕",
       "Delivery & COD 🚚",
       "Place Custom Order 📝",
     ],
-    products: [
-      {
-        id: "prod-mug-1",
-        name: "Personalized Photo Mug",
-        slug: "personalized-photo-mug",
-        price: 399,
-        regular_price: 599,
-        primary_image: "/images/products/photo-mug.jpg",
-        category_name: "Mugs",
-      },
-      {
-        id: "prod-tshirt-1",
-        name: "Classic Custom Cotton T-Shirt",
-        slug: "custom-tshirt",
-        price: 499,
-        regular_price: 799,
-        primary_image: "/images/products/custom-tshirt.jpg",
-        category_name: "Apparel",
-      },
-      {
-        id: "prod-hoodie-1",
-        name: "Custom Winter Hoodie",
-        slug: "custom-hoodie",
-        price: 999,
-        regular_price: 1499,
-        primary_image: "https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=600&q=80",
-        category_name: "Apparel",
-      },
-    ],
+    products: WELCOME_PRODUCTS,
   },
 ];
 
 export default function AIChatbotWidget() {
+  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [leadSuccess, setLeadSuccess] = useState<ChatLead | null>(null);
+  const [lastUserQuery, setLastUserQuery] = useState<string>("");
 
-  // Quick Order/Lead Form State
   const [orderForm, setOrderForm] = useState({
     name: "",
     phone: "",
     email: "",
-    product: "Personalized Photo Mug",
+    product: SEED_PRODUCTS[0]?.name || "Personalized Gift",
     notes: "",
     city: "",
   });
   const [formSubmitting, setFormSubmitting] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const msgSeqRef = useRef<number>(1);
+  const nextMsgId = () => {
+    msgSeqRef.current += 1;
+    return `msg-${msgSeqRef.current}`;
+  };
 
-  // Auto-scroll to bottom
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   };
@@ -151,22 +146,35 @@ export default function AIChatbotWidget() {
     }
   }, [messages, isOpen]);
 
-  // Load chat history and local leads from localStorage
+  // Load chat history safely on client & drop stale broken product slugs
   useEffect(() => {
-    try {
-      const savedMsgs = localStorage.getItem("rooh_chatbot_history");
-      if (savedMsgs) {
-        const parsed = JSON.parse(savedMsgs);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setMessages(parsed);
+    const validSlugs = new Set(SEED_PRODUCTS.map((p) => p.slug));
+    const timer = setTimeout(() => {
+      try {
+        const savedMsgs = localStorage.getItem("rooh_chatbot_history");
+        if (savedMsgs) {
+          const parsed = JSON.parse(savedMsgs) as ChatMessage[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const sanitized = parsed.map((m) => ({
+              ...m,
+              products: m.products
+                ? m.products.filter((p) => validSlugs.has(p.slug))
+                : undefined,
+            }));
+            if (sanitized.length === 1 && sanitized[0].id === "msg-welcome-1") {
+              setMessages(INITIAL_MESSAGES);
+            } else {
+              setMessages(sanitized);
+            }
+          }
         }
+      } catch {
+        // ignore malformed history
       }
-    } catch {
-      // ignore
-    }
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
-  // Save chat history
   const saveChatHistory = (newMsgs: ChatMessage[]) => {
     try {
       localStorage.setItem("rooh_chatbot_history", JSON.stringify(newMsgs.slice(-20)));
@@ -175,14 +183,14 @@ export default function AIChatbotWidget() {
     }
   };
 
-  // Send message
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || input).trim();
     if (!text || isLoading) return;
 
+    setLastUserQuery(text);
     const timeNow = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const userMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
+      id: nextMsgId(),
       sender: "user",
       text,
       time: timeNow,
@@ -204,25 +212,25 @@ export default function AIChatbotWidget() {
       });
 
       const data = await res.json();
-      const botReply = data.reply || "Aapka message note kar liya hai! Hum jald hi aapse WhatsApp par connect karenge.";
+      const botReply =
+        data.reply || "Aapka message note kar liya hai! Hum jald hi aapse WhatsApp par connect karenge.";
 
       const botMsg: ChatMessage = {
-        id: `msg-${Date.now() + 1}`,
+        id: nextMsgId(),
         sender: "bot",
         text: botReply,
         time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        quickActions: data.quickActions || ["Suggest a Gift 🎁", "Place Order 📝", "Chat on WhatsApp 💬"],
+        quickActions: data.quickActions || ["Suggest a Gift 🎁", "Place Custom Order 📝", "Chat on WhatsApp 💬"],
         leadPrompt: data.leadPrompt || false,
-        products: data.products || [],
+        products: Array.isArray(data.products) ? data.products : [],
       };
 
       const finalMsgs = [...updatedMsgs, botMsg];
       setMessages(finalMsgs);
       saveChatHistory(finalMsgs);
 
-      // If lead was extracted from conversation (e.g. phone number detected)
       if (data.leadExtracted?.phone) {
-        saveLeadDirectly({
+        void saveLeadDirectly({
           customer_name: orderForm.name || "Storefront Visitor",
           customer_phone: data.leadExtracted.phone,
           product_name: orderForm.product || "Chatbot Custom Inquiry",
@@ -233,11 +241,11 @@ export default function AIChatbotWidget() {
     } catch (err) {
       console.error(err);
       const fallbackMsg: ChatMessage = {
-        id: `msg-${Date.now() + 1}`,
+        id: nextMsgId(),
         sender: "bot",
-        text: "Hamare server se connect hone me samay lag raha hai, par aap hamari chief designer team se direct WhatsApp par bhi connect kar sakte hain!",
+        text: "Network slow lag raha hai — aap Try Again kar sakte hain ya direct WhatsApp team se connect ho sakte hain!",
         time: "Just now",
-        quickActions: ["Chat on WhatsApp 💬", "Try Again 🔄"],
+        quickActions: ["Try Again 🔄", "Chat on WhatsApp 💬", "View Shop 🛍️"],
       };
       setMessages((prev) => [...prev, fallbackMsg]);
     } finally {
@@ -245,7 +253,45 @@ export default function AIChatbotWidget() {
     }
   };
 
-  // Helper to save a lead to server + localStorage
+  const handleQuickAction = (action: string) => {
+    const lower = action.toLowerCase();
+    if (lower.includes("place") || lower.includes("order details")) {
+      setShowOrderModal(true);
+      return;
+    }
+    if (lower.includes("whatsapp")) {
+      window.open(
+        `https://wa.me/${WHATSAPP_NUM}?text=${encodeURIComponent(
+          "Hi Rooh Vastr, I am chatting with your AI Assistant and want to customize a gift!"
+        )}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+      return;
+    }
+    if (lower.includes("track my order")) {
+      setIsOpen(false);
+      router.push("/track-order");
+      return;
+    }
+    if (
+      lower.includes("view shop") ||
+      lower.includes("explore collections") ||
+      lower.includes("explore best sellers") ||
+      lower.includes("explore products") ||
+      lower.includes("view trending")
+    ) {
+      setIsOpen(false);
+      router.push("/shop");
+      return;
+    }
+    if (lower.includes("try again") && lastUserQuery) {
+      void handleSendMessage(lastUserQuery);
+      return;
+    }
+    void handleSendMessage(action);
+  };
+
   const saveLeadDirectly = async (leadPayload: {
     customer_name: string;
     customer_phone: string;
@@ -269,8 +315,6 @@ export default function AIChatbotWidget() {
       const data = await res.json();
       if (data.success && data.lead) {
         setLeadSuccess(data.lead);
-
-        // Also save to localStorage for instant admin sync
         try {
           const current = localStorage.getItem("rooh_chatbot_leads");
           const parsed: ChatLead[] = current ? JSON.parse(current) : [];
@@ -284,7 +328,6 @@ export default function AIChatbotWidget() {
     }
   };
 
-  // Handle Quick Order Form Submit
   const handleOrderFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orderForm.name || !orderForm.phone) return;
@@ -303,13 +346,12 @@ export default function AIChatbotWidget() {
     setFormSubmitting(false);
     setShowOrderModal(false);
 
-    // Add confirmation in chat
     const confirmMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
+      id: nextMsgId(),
       sender: "bot",
-      text: `🎉 **Order Inquiry Registered!**\n\nDhanyawad **${orderForm.name}** ji! Aapki **${orderForm.product}** ki custom inquiry hamare Admin CRM me successfully transmit ho gayi hai.\n\n📲 Hamari designer team **15 minutes ke andar** aapse **${orderForm.phone}** par contact karegi aur free 3D design preview dikhayegi.`,
+      text: `🎉 **Order Inquiry Registered!**\n\nDhanyawad **${orderForm.name}** ji! Aapki **${orderForm.product}** ki custom inquiry hamare Admin CRM me submit ho gayi hai.\n\nHamari designer team **15 minutes ke andar** aapse **${orderForm.phone}** par WhatsApp karegi aur free 3D preview dikhayegi.`,
       time: "Just now",
-      quickActions: ["Chat on WhatsApp Now 💬", "Ask Another Question ❓", "View Shop 🛍️"],
+      quickActions: ["Chat on WhatsApp Now 💬", "Suggest a Gift 🎁", "View Shop 🛍️"],
     };
     const updated = [...messages, confirmMsg];
     setMessages(updated);
@@ -319,6 +361,7 @@ export default function AIChatbotWidget() {
   const handleResetChat = () => {
     setMessages(INITIAL_MESSAGES);
     setLeadSuccess(null);
+    setLastUserQuery("");
     try {
       localStorage.removeItem("rooh_chatbot_history");
     } catch {
@@ -329,24 +372,24 @@ export default function AIChatbotWidget() {
   return (
     <>
       {/* Floating Launcher Button */}
-      <div className="fixed bottom-24 right-4 sm:bottom-20 sm:right-6 md:bottom-8 md:right-8 z-40 flex flex-col items-end gap-2.5">
-        {/* Pulsing prompt chip when closed */}
+      <div className="fixed bottom-24 right-4 sm:bottom-20 sm:right-6 md:bottom-8 md:right-8 z-40 flex flex-col items-end gap-2">
         {!isOpen && (
           <button
+            type="button"
             onClick={() => setIsOpen(true)}
-            className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-md border border-[#F0E6DD] text-xs font-semibold text-[#541223] shadow-md hover:shadow-lg transition-all hover:scale-105 animate-bounce"
+            className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-md border border-[#F0E6DD] text-xs font-semibold text-[#541223] shadow-md hover:shadow-lg transition-all hover:scale-105 cursor-pointer"
           >
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-            <span>Chat with AI & Order Gifts</span>
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Rooh AI Gift Stylist</span>
             <Sparkles className="w-3.5 h-3.5 text-amber-500" />
           </button>
         )}
 
-        {/* Primary Launcher Button */}
         <button
+          type="button"
           onClick={() => setIsOpen(!isOpen)}
           aria-label={isOpen ? "Close AI Assistant" : "Open AI Assistant"}
-          className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-white shadow-xl transition-all duration-300 hover:scale-105 active:scale-95 ${
+          className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-white shadow-xl transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer ${
             isOpen
               ? "bg-[#242124] rotate-90"
               : "bg-gradient-to-tr from-[#541223] via-[#6D1835] to-[#8A1F44] hover:shadow-2xl border-2 border-[#D4AF37]/40 ring-4 ring-[#541223]/20"
@@ -363,9 +406,9 @@ export default function AIChatbotWidget() {
         </button>
       </div>
 
-      {/* Floating Chat Modal / Drawer */}
+      {/* Floating Chat Modal */}
       {isOpen && (
-        <div className="fixed inset-x-3 bottom-24 sm:bottom-24 sm:right-6 sm:left-auto sm:w-[400px] h-[550px] sm:h-[580px] max-h-[85vh] bg-white rounded-3xl shadow-2xl border border-stone-200 z-50 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-6 duration-200">
+        <div className="fixed inset-x-3 bottom-24 sm:bottom-24 sm:right-6 sm:left-auto sm:w-[410px] h-[560px] sm:h-[600px] max-h-[85vh] bg-white rounded-3xl shadow-2xl border border-stone-200 z-50 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-6 duration-200">
           {/* Header */}
           <div className="bg-gradient-to-r from-[#541223] via-[#6D1835] to-[#541223] text-white px-4 py-3.5 flex items-center justify-between border-b border-[#7B1B3C]">
             <div className="flex items-center gap-3">
@@ -381,7 +424,7 @@ export default function AIChatbotWidget() {
                   </span>
                 </div>
                 <p className="text-[11px] text-stone-200 flex items-center gap-1">
-                  <span>Gift Stylist & Order Desk</span>
+                  <span>Gift Stylist &amp; Order Desk</span>
                   <span>•</span>
                   <span className="text-emerald-300 font-medium">Online</span>
                 </p>
@@ -390,16 +433,18 @@ export default function AIChatbotWidget() {
 
             <div className="flex items-center gap-1">
               <button
+                type="button"
                 onClick={handleResetChat}
                 title="Restart Chat"
-                className="p-1.5 rounded-lg text-stone-300 hover:text-white hover:bg-white/10 transition-colors"
+                className="p-1.5 rounded-lg text-stone-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
               </button>
               <button
+                type="button"
                 onClick={() => setIsOpen(false)}
                 title="Close Chat"
-                className="p-1.5 rounded-lg text-stone-300 hover:text-white hover:bg-white/10 transition-colors"
+                className="p-1.5 rounded-lg text-stone-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -410,11 +455,12 @@ export default function AIChatbotWidget() {
           <div className="bg-[#FAF4EE] px-3.5 py-1.5 border-b border-[#F0E6DD] flex items-center justify-between text-[11px] text-stone-700">
             <span className="flex items-center gap-1">
               <Clock className="w-3.5 h-3.5 text-[#541223]" />
-              <span>Ask gift ideas, rates or place custom orders</span>
+              <span>Ask gift ideas, budgets or custom orders</span>
             </span>
             <button
+              type="button"
               onClick={() => setShowOrderModal(true)}
-              className="font-bold text-[#541223] hover:underline flex items-center gap-0.5"
+              className="font-bold text-[#541223] hover:underline flex items-center gap-0.5 cursor-pointer"
             >
               <span>Place Order 📝</span>
             </button>
@@ -448,17 +494,17 @@ export default function AIChatbotWidget() {
                   )}
                 </div>
 
-                {/* Interactive Product Cards if products are attached */}
+                {/* Interactive Product Cards */}
                 {msg.sender === "bot" && msg.products && msg.products.length > 0 && (
-                  <div className="mt-2.5 w-full max-w-[95%] space-y-1.5">
+                  <div className="mt-2.5 w-full max-w-[96%] space-y-1.5">
                     <div className="flex items-center justify-between px-1">
                       <span className="text-[10px] font-bold text-stone-600 uppercase tracking-wider flex items-center gap-1">
                         <Sparkles className="w-3 h-3 text-[#D4AF37]" />
                         <span>Recommended Gifts</span>
                       </span>
-                      <span className="text-[10px] text-stone-400">Click to view & customize</span>
+                      <span className="text-[10px] text-stone-400">Tap to customize</span>
                     </div>
-                    <div className="flex gap-2 overflow-x-auto pb-1.5 pt-0.5 max-w-full scrollbar-thin scrollbar-thumb-stone-300">
+                    <div className="flex gap-2 overflow-x-auto pb-1.5 pt-0.5 max-w-full">
                       {msg.products.map((prod) => (
                         <Link
                           key={prod.id}
@@ -489,10 +535,10 @@ export default function AIChatbotWidget() {
                           </div>
                           <div className="p-2 flex-1 flex flex-col justify-between">
                             <div>
-                              <h5 className="font-semibold text-[11px] text-stone-900 line-clamp-1 group-hover:text-[#541223] transition-colors">
+                              <h5 className="font-semibold text-[11px] text-stone-900 line-clamp-2 group-hover:text-[#541223] transition-colors">
                                 {prod.name}
                               </h5>
-                              <div className="flex items-baseline gap-1 mt-0.5">
+                              <div className="flex items-baseline gap-1 mt-1">
                                 <span className="font-bold text-xs text-[#541223]">
                                   ₹{prod.price}
                                 </span>
@@ -514,25 +560,15 @@ export default function AIChatbotWidget() {
                   </div>
                 )}
 
-                {/* Quick Action Chips for bot messages */}
+                {/* Quick Action Chips */}
                 {msg.sender === "bot" && msg.quickActions && msg.quickActions.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mt-2 max-w-[95%]">
                     {msg.quickActions.map((action, idx) => (
                       <button
                         key={idx}
-                        onClick={() => {
-                          if (action.includes("Place") || action.includes("Order Details")) {
-                            setShowOrderModal(true);
-                          } else if (action.includes("WhatsApp")) {
-                            window.open(
-                              `https://wa.me/${WHATSAPP_NUM}?text=Hi%20Rooh%20Vastr%2C%20I%20am%20chatting%20with%20your%20AI%20Assistant%20and%20want%20to%20customize%20a%20gift!`,
-                              "_blank"
-                            );
-                          } else {
-                            handleSendMessage(action);
-                          }
-                        }}
-                        className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white hover:bg-[#FAF4EE] border border-[#EFE5DB] text-[#541223] hover:border-[#541223] transition-all shadow-xs"
+                        type="button"
+                        onClick={() => handleQuickAction(action)}
+                        className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white hover:bg-[#FAF4EE] border border-[#EFE5DB] text-[#541223] hover:border-[#541223] transition-all shadow-xs cursor-pointer"
                       >
                         {action}
                       </button>
@@ -552,7 +588,7 @@ export default function AIChatbotWidget() {
               </div>
             )}
 
-            {/* Lead Success Banner in Chat */}
+            {/* Lead Success Banner */}
             {leadSuccess && (
               <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-1.5">
                 <div className="flex items-center gap-1.5 font-bold text-emerald-800">
@@ -579,7 +615,7 @@ export default function AIChatbotWidget() {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Quick Lead Capture Popup Modal if user clicks "Place Order" */}
+          {/* Quick Lead Capture Popup Modal */}
           {showOrderModal && (
             <div className="absolute inset-x-2 bottom-14 top-14 bg-white/98 backdrop-blur-md border border-[#EFE5DB] rounded-2xl p-4 shadow-xl z-20 flex flex-col justify-between overflow-y-auto">
               <div className="flex items-center justify-between border-b border-stone-200 pb-2">
@@ -590,8 +626,9 @@ export default function AIChatbotWidget() {
                   </h4>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowOrderModal(false)}
-                  className="text-stone-400 hover:text-stone-700"
+                  className="text-stone-400 hover:text-stone-700 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -635,12 +672,11 @@ export default function AIChatbotWidget() {
                     onChange={(e) => setOrderForm({ ...orderForm, product: e.target.value })}
                     className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-stone-300 focus:outline-none focus:border-[#541223]"
                   >
-                    <option value="Personalized Photo Mug">Personalized Photo Mug (₹399)</option>
-                    <option value="Magic Heat-Reveal Mug">Magic Heat-Reveal Mug (₹499)</option>
-                    <option value="Custom 240 GSM Oversized T-Shirt">Custom 240 GSM Oversized T-Shirt (₹699)</option>
-                    <option value="Custom Winter Hoodie">Custom Winter Hoodie (₹1,299)</option>
-                    <option value="Acrylic Spotify Scannable Plaque">Acrylic Spotify Scannable Plaque (₹599)</option>
-                    <option value="Custom Memory Velvet Cushion">Custom Memory Velvet Cushion (₹499)</option>
+                    {SEED_PRODUCTS.map((p) => (
+                      <option key={p.id} value={p.name}>
+                        {p.name} (₹{p.selling_price || p.sale_price || p.regular_price})
+                      </option>
+                    ))}
                     <option value="Bulk / Corporate Order">Bulk / Corporate Order Inquiry</option>
                   </select>
                 </div>
@@ -674,7 +710,7 @@ export default function AIChatbotWidget() {
                 <button
                   type="submit"
                   disabled={formSubmitting}
-                  className="w-full py-2 bg-[#541223] hover:bg-[#6D1835] text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all shadow-md mt-2"
+                  className="w-full py-2 bg-[#541223] hover:bg-[#6D1835] text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all shadow-md mt-2 cursor-pointer"
                 >
                   {formSubmitting ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -694,13 +730,13 @@ export default function AIChatbotWidget() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                handleSendMessage();
+                void handleSendMessage();
               }}
               className="flex items-center gap-2"
             >
               <input
                 type="text"
-                placeholder="Ask about gifts, prices, or share your number..."
+                placeholder="Ask gifts, budgets (e.g. under 500), or share number..."
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 disabled={isLoading}
@@ -709,13 +745,13 @@ export default function AIChatbotWidget() {
               <button
                 type="submit"
                 disabled={!input.trim() || isLoading}
-                className="w-9 h-9 rounded-full bg-[#541223] hover:bg-[#6D1835] disabled:opacity-40 text-white flex items-center justify-center transition-all shrink-0"
+                className="w-9 h-9 rounded-full bg-[#541223] hover:bg-[#6D1835] disabled:opacity-40 text-white flex items-center justify-center transition-all shrink-0 cursor-pointer"
               >
                 <Send className="w-4 h-4" />
               </button>
             </form>
             <div className="flex items-center justify-between mt-2 px-1 text-[10px] text-stone-400">
-              <span>Powered by Gemini & Rooh Studio</span>
+              <span>Powered by Gemini &amp; Rooh Studio</span>
               <a
                 href={`https://wa.me/${WHATSAPP_NUM}`}
                 target="_blank"
