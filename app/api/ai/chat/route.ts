@@ -36,8 +36,12 @@ function findRelevantProducts(text: string): ChatProductItem[] {
   const lower = text.toLowerCase();
   const budget = extractBudgetLimit(text);
   const activeProducts = SEED_PRODUCTS.filter((p) => p.is_active !== false);
+  const withinBudget = budget
+    ? activeProducts.filter((p) => (p.selling_price || p.sale_price || p.regular_price || 0) <= budget)
+    : activeProducts;
+  const candidatePool = withinBudget.length >= 2 ? withinBudget : activeProducts;
 
-  const scored = activeProducts.map((prod) => {
+  const scored = candidatePool.map((prod) => {
     let score = 0;
     const price = prod.selling_price || prod.sale_price || prod.regular_price || 0;
     const blob = `${prod.name} ${prod.category_name || ""} ${prod.short_description || ""} ${prod.description || ""} ${(prod.occasions || []).join(" ")} ${(prod.recipients || []).join(" ")}`.toLowerCase();
