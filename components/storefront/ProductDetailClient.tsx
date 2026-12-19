@@ -14,8 +14,10 @@ import {
   Heart,
   ChevronLeft,
   ChevronRight,
-  UploadCloud,
-  Trash2,
+  Search,
+  Layers,
+  X,
+  ZoomOut,
   Play,
   Truck,
   MapPin,
@@ -70,7 +72,7 @@ export default function ProductDetailClient({
   reviews,
 }: ProductDetailClientProps) {
   const router = useRouter();
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageContainerRef = useRef<HTMLDivElement>(null);
   const { addToCart, setIsCartOpen } = useCart();
   const { isInWishlist, toggleWishlist } = useWishlist();
   const isWishlisted = isInWishlist(product.id);
@@ -95,18 +97,34 @@ export default function ProductDetailClient({
 
   // Dynamic Gallery Images from product's actual images
   const galleryImages = useMemo(() => {
-    if (product.images && product.images.length > 0) {
-      return product.images.map((img) => img.image_url);
+    const rawImages = (product.images || []).map((img) =>
+      typeof img === "string" ? img : img.image_url
+    );
+    const unique = Array.from(
+      new Set([product.primary_image || "", ...rawImages].filter(Boolean))
+    );
+    if (unique.length > 0) {
+      return unique;
     }
     return [
-      product.primary_image ||
-        (isApparel
-          ? "/images/products/custom-tshirt.jpg"
-          : "/images/products/photo-mug.jpg"),
+      isApparel
+        ? "/images/products/custom-tshirt.jpg"
+        : "/images/products/photo-mug.jpg",
     ];
   }, [product, isApparel]);
 
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [showAllThumbnails, setShowAllThumbnails] = useState(false);
+  const [isMagnifierActive, setIsMagnifierActive] = useState(true);
+  const [lensPos, setLensPos] = useState<{ x: number; y: number; px: number; py: number; visible: boolean }>({
+    x: 0,
+    y: 0,
+    px: 50,
+    py: 50,
+    visible: false,
+  });
+  const [isZoomModalOpen, setIsZoomModalOpen] = useState(false);
+  const [modalZoomScale, setModalZoomScale] = useState<1 | 2>(1);
 
   // Apparel Size State
   const availableSizes =
@@ -121,9 +139,6 @@ export default function ProductDetailClient({
   const [selectedMugType, setSelectedMugType] = useState<string>("standard");
   const [customText, setCustomText] = useState(
     isApparel ? "Better Together ❤" : isMug ? "Together Always ❤" : "Forever & Always ❤"
-  );
-  const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(
-    "https://images.unsplash.com/photo-1522673607200-164d1b6ce486?auto=format&fit=crop&w=400&q=80"
   );
   const [quantity, setQuantity] = useState(1);
   const [pincode, setPincode] = useState("110001");
@@ -142,12 +157,14 @@ export default function ProductDetailClient({
     : product.regular_price || product.compare_at_price || Math.round(price * 1.45);
   const discountPercent = Math.max(5, Math.round(((regularPrice - price) / regularPrice) * 100));
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setUploadedPhotoUrl(url);
-    }
+  const handleMouseMoveMagnifier = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isMagnifierActive || !imageContainerRef.current) return;
+    const rect = imageContainerRef.current.getBoundingClientRect();
+    const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
+    const y = Math.max(0, Math.min(e.clientY - rect.top, rect.height));
+    const px = rect.width > 0 ? (x / rect.width) * 100 : 50;
+    const py = rect.height > 0 ? (y / rect.height) * 100 : 50;
+    setLensPos({ x, y, px, py, visible: true });
   };
 
   const selectedVariant = isApparel
@@ -263,13 +280,14 @@ export default function ProductDetailClient({
             <div className="flex gap-4">
               {/* Vertical Thumbnail Rail (only if multiple images exist) */}
               {galleryImages.length > 1 && (
-                <div className="flex flex-col gap-2.5 w-16 shrink-0">
-                  {galleryImages.slice(0, 5).map((img, idx) => (
+                <div className="flex flex-col gap-2.5 w-16 shrink-0 max-h-[460px] overflow-y-auto pr-0.5">
+                  {(showAllThumbnails ? galleryImages : galleryImages.slice(0, 5)).map((img, idx) => (
                     <button
-                      key={idx}
+                      key={`${img}-${idx}`}
                       type="button"
                       onClick={() => setActiveImageIndex(idx)}
-                      className={`relative w-16 h-16 rounded-xl overflow-hidden border-2 transition-all cursor-pointer ${
+                      aria-label={`View angle ${idx + 1}`}
+                      className={`relative w-16 h-16 shrink-0 rounded-xl overflow-hidden border-2 transition-all cursor-pointer ${
                         activeImageIndex === idx
                           ? "border-[#5B132B] shadow-xs"
                           : "border-[#EAE0D5] opacity-75 hover:opacity-100"
@@ -277,17 +295,18 @@ export default function ProductDetailClient({
                     >
                       <Image
                         src={img}
-                        alt={`${product.name} view ${idx + 1}`}
+                        alt={`${product.name} angle ${idx + 1}`}
                         fill
                         sizes="64px"
                         className="object-cover"
                       />
                     </button>
                   ))}
-                  {galleryImages.length > 5 && (
+                  {galleryImages.length > 5 && !showAllThumbnails && (
                     <button
                       type="button"
-                      className="w-16 h-8 rounded-xl bg-white border border-[#EAE0D5] text-[10px] font-bold text-gray-600 hover:text-[#5B132B] flex items-center justify-center cursor-pointer"
+                      onClick={() => setShowAllThumbnails(true)}
+                      className="w-16 h-8 shrink-0 rounded-xl bg-white border border-[#EAE0D5] text-[10px] font-bold text-gray-600 hover:text-[#5B132B] flex items-center justify-center cursor-pointer"
                     >
                       +{galleryImages.length - 5} More
                     </button>
@@ -296,15 +315,72 @@ export default function ProductDetailClient({
               )}
 
               {/* Main Product Showcase Photo */}
-              <div className="relative flex-1 aspect-square rounded-2xl overflow-hidden bg-white border border-[#EAE0D5] shadow-xs group">
+              <div
+                ref={imageContainerRef}
+                onMouseMove={handleMouseMoveMagnifier}
+                onMouseLeave={() => setLensPos((prev) => ({ ...prev, visible: false }))}
+                onClick={() => {
+                  setModalZoomScale(1);
+                  setIsZoomModalOpen(true);
+                }}
+                className={`relative flex-1 aspect-square rounded-2xl overflow-hidden bg-white border border-[#EAE0D5] shadow-xs group ${
+                  isMagnifierActive ? "cursor-zoom-in" : "cursor-pointer"
+                }`}
+              >
                 <Image
                   src={galleryImages[activeImageIndex] || galleryImages[0]}
-                  alt={product.name}
+                  alt={`${product.name} view ${activeImageIndex + 1}`}
                   fill
                   priority
                   sizes="(max-width: 1024px) 100vw, 50vw"
-                  className="object-cover"
+                  className="object-cover transition-transform duration-300"
                 />
+
+                {/* Interactive Magnifying Glass Lens (Desktop Hover) */}
+                {isMagnifierActive && lensPos.visible && (
+                  <div
+                    aria-hidden="true"
+                    className="hidden md:block pointer-events-none absolute z-20 w-44 h-44 rounded-full border-2 border-[#5B132B] shadow-2xl ring-4 ring-white/80 bg-no-repeat"
+                    style={{
+                      left: `${lensPos.x}px`,
+                      top: `${lensPos.y}px`,
+                      transform: "translate(-50%, -50%)",
+                      backgroundImage: `url("${galleryImages[activeImageIndex] || galleryImages[0]}")`,
+                      backgroundSize: "260%",
+                      backgroundPosition: `${lensPos.px}% ${lensPos.py}%`,
+                    }}
+                  >
+                    <span className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#5B132B]/90 text-white text-[9px] font-bold tracking-wide">
+                      2.6x
+                    </span>
+                  </div>
+                )}
+
+                {/* Top Left Angle Counter Badge */}
+                {galleryImages.length > 1 && (
+                  <div className="absolute top-3 left-3 z-10 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold text-[#242124] border border-[#EAE0D5] shadow-xs">
+                    Angle {activeImageIndex + 1} / {galleryImages.length}
+                  </div>
+                )}
+
+                {/* Bottom Left Magnifying Glass Toggle Button */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsMagnifierActive((prev) => !prev);
+                    setLensPos((prev) => ({ ...prev, visible: false }));
+                  }}
+                  title={isMagnifierActive ? "Disable hover magnifying glass" : "Enable hover magnifying glass"}
+                  className={`absolute bottom-3 left-3 z-10 px-2.5 py-1.5 rounded-full text-[10px] font-bold shadow-xs flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                    isMagnifierActive
+                      ? "bg-[#5B132B] text-white border-[#5B132B]"
+                      : "bg-white/90 backdrop-blur-xs text-gray-700 border-[#EAE0D5] hover:border-[#5B132B]"
+                  }`}
+                >
+                  <Search className="w-3 h-3" />
+                  <span>{isMagnifierActive ? "Magnifier On" : "Magnifier Off"}</span>
+                </button>
 
                 {/* Top Left Bestseller Badge */}
                 {product.is_bestseller && (
@@ -355,11 +431,19 @@ export default function ProductDetailClient({
                   </>
                 )}
 
-                {/* Bottom Right Tap to Zoom Pill */}
-                <div className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold text-gray-700 shadow-xs flex items-center gap-1">
-                  <ZoomIn className="w-3 h-3" />
-                  <span>Tap to zoom</span>
-                </div>
+                {/* Bottom Right Magnify / Fullscreen Zoom Pill */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setModalZoomScale(2);
+                    setIsZoomModalOpen(true);
+                  }}
+                  className="absolute bottom-3 right-3 z-10 px-2.5 py-1.5 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold text-gray-700 hover:text-[#5B132B] border border-[#EAE0D5] shadow-xs flex items-center gap-1 cursor-pointer"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                  <span>Magnify / Zoom</span>
+                </button>
               </div>
             </div>
 
@@ -367,10 +451,10 @@ export default function ProductDetailClient({
             <div className="grid grid-cols-4 gap-2 text-center">
               <div className="p-3 bg-white rounded-xl border border-[#F0E6DD] shadow-2xs">
                 <div className="w-8 h-8 rounded-full bg-[#FDEEE9] text-[#5B132B] flex items-center justify-center mx-auto mb-1.5">
-                  <UploadCloud className="w-4 h-4" />
+                  <Layers className="w-4 h-4" />
                 </div>
-                <div className="text-[11px] font-bold text-[#242124]">Upload Your Photo</div>
-                <div className="text-[9px] text-gray-400">Add your favorite memory</div>
+                <div className="text-[11px] font-bold text-[#242124]">Multiple Angles</div>
+                <div className="text-[9px] text-gray-400">Zoom & inspect detail</div>
               </div>
 
               <div className="p-3 bg-white rounded-xl border border-[#F0E6DD] shadow-2xs">
@@ -551,14 +635,25 @@ export default function ProductDetailClient({
             <div className="p-5 rounded-2xl bg-[#FFFBF8] border border-[#F0D5CD] space-y-4 shadow-2xs">
               <div>
                 <h3 className="font-serif text-base font-bold text-[#5B132B]">
-                  Personalize Your {isApparel ? "T-Shirt" : isMug ? "Mug" : isCushion ? "Cushion" : isFrame ? "Photo Frame" : product.name}
+                  Personalize Your{" "}
+                  {isApparel
+                    ? product.name.toLowerCase().includes("hoodie")
+                      ? "Hoodie"
+                      : "T-Shirt"
+                    : isMug
+                    ? "Mug"
+                    : isCushion
+                    ? "Cushion"
+                    : isFrame
+                    ? "Photo Frame"
+                    : product.name}
                 </h3>
                 <p className="text-[11px] text-gray-500">
                   {isApparel
-                    ? "Select your size, upload your photo/graphic and add custom text."
+                    ? "Select your size and add optional custom text or monogram."
                     : isMug
-                    ? "Upload your photo, add text and choose your mug style."
-                    : "Upload your photo and add custom text for a one-of-a-kind keepsake."}
+                    ? "Add custom text and choose your mug style."
+                    : "Add custom text or personalization for a one-of-a-kind keepsake."}
                 </p>
               </div>
 
@@ -596,58 +691,10 @@ export default function ProductDetailClient({
                 </div>
               )}
 
-              {/* Photo Upload Step */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-[#242124] flex items-center gap-1">
-                  <span>{isApparel ? "2. Upload Photo / Artwork" : "1. Upload Photo"}</span>
-                  <span className="text-rose-500">*</span>
-                </label>
-
-                <div className="flex items-center gap-3">
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleFileUpload}
-                    accept="image/*"
-                    className="hidden"
-                  />
-
-                  {/* Dropzone Area */}
-                  <div
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex-1 border-2 border-dashed border-[#EAE0D5] hover:border-[#5B132B] rounded-xl p-4 text-center cursor-pointer transition-colors bg-white/70"
-                  >
-                    <UploadCloud className="w-6 h-6 text-gray-400 mx-auto mb-1" />
-                    <div className="text-xs font-bold text-gray-800">Click to upload photo</div>
-                    <div className="text-[10px] text-gray-400">JPG, PNG up to 10MB</div>
-                  </div>
-
-                  {/* Thumbnail Preview on Right if uploaded */}
-                  {uploadedPhotoUrl && (
-                    <div className="relative w-24 h-20 rounded-xl overflow-hidden border border-[#EAE0D5] bg-white shrink-0 group">
-                      <Image
-                        src={uploadedPhotoUrl}
-                        alt="Uploaded preview"
-                        fill
-                        className="object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setUploadedPhotoUrl(null)}
-                        className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/60 text-white text-[9px] flex items-center gap-1 hover:bg-rose-600 cursor-pointer"
-                      >
-                        <Trash2 className="w-2.5 h-2.5" />
-                        <span>Remove</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
               {/* Custom Text Step */}
               <div className="space-y-1.5">
                 <div className="flex justify-between items-center text-xs font-bold text-[#242124]">
-                  <span>{isApparel ? "3. Custom Text / Name / Quote (Optional)" : "2. Add Text (Optional)"}</span>
+                  <span>{isApparel ? "2. Custom Text / Name / Quote (Optional)" : "1. Add Text (Optional)"}</span>
                   <span className="text-[10px] font-normal text-gray-400">
                     {customText.length}/50
                   </span>
@@ -671,7 +718,7 @@ export default function ProductDetailClient({
               {/* Mug Type Selector (ONLY shown for Mugs!) */}
               {isMug && (
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-[#242124]">3. Choose Mug Type</label>
+                  <label className="text-xs font-bold text-[#242124]">2. Choose Mug Type</label>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {MUG_TYPES.map((type) => {
                       const isSelected = selectedMugType === type.id;
@@ -1162,6 +1209,132 @@ export default function ProductDetailClient({
           </div>
         </section>
       </div>
+
+      {/* Interactive Magnifying Glass / Zoom Lightbox Modal */}
+      {isZoomModalOpen && (
+        <div
+          onClick={() => setIsZoomModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex flex-col items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-4xl bg-[#1A1618] rounded-3xl overflow-hidden border border-white/15 shadow-2xl flex flex-col"
+          >
+            {/* Top Bar */}
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10 text-white">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Search className="w-4 h-4 text-[#FDEEE9] shrink-0" />
+                <span className="text-xs font-bold truncate">{product.name}</span>
+                {galleryImages.length > 1 && (
+                  <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold shrink-0">
+                    Angle {activeImageIndex + 1} / {galleryImages.length}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setModalZoomScale((s) => (s === 1 ? 2 : 1))}
+                  className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {modalZoomScale === 2 ? (
+                    <>
+                      <ZoomOut className="w-3.5 h-3.5" />
+                      <span>1x Reset</span>
+                    </>
+                  ) : (
+                    <>
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      <span>2x Magnify</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsZoomModalOpen(false)}
+                  aria-label="Close zoom viewer"
+                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Main Zoomed Canvas */}
+            <div className="relative h-[60vh] min-h-[320px] bg-black/40 overflow-auto flex items-center justify-center p-4">
+              <div
+                onClick={() => setModalZoomScale((s) => (s === 1 ? 2 : 1))}
+                className={`relative transition-all duration-300 ${
+                  modalZoomScale === 2
+                    ? "w-[900px] h-[900px] max-w-none cursor-zoom-out"
+                    : "w-full h-full max-w-xl max-h-full cursor-zoom-in"
+                }`}
+              >
+                <Image
+                  src={galleryImages[activeImageIndex] || galleryImages[0]}
+                  alt={`${product.name} zoomed angle ${activeImageIndex + 1}`}
+                  fill
+                  sizes="900px"
+                  className="object-contain"
+                />
+              </div>
+
+              {galleryImages.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveImageIndex((prev) =>
+                        prev === 0 ? galleryImages.length - 1 : prev - 1
+                      )
+                    }
+                    className="fixed left-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#242124] shadow-lg flex items-center justify-center hover:bg-white cursor-pointer"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveImageIndex((prev) =>
+                        prev === galleryImages.length - 1 ? 0 : prev + 1
+                      )
+                    }
+                    className="fixed right-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#242124] shadow-lg flex items-center justify-center hover:bg-white cursor-pointer"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Bottom Angle Strip */}
+            {galleryImages.length > 1 && (
+              <div className="flex items-center justify-center gap-2.5 px-4 py-3 bg-black/50 border-t border-white/10 overflow-x-auto">
+                {galleryImages.map((img, idx) => (
+                  <button
+                    key={`modal-${img}-${idx}`}
+                    type="button"
+                    onClick={() => setActiveImageIndex(idx)}
+                    className={`relative w-14 h-14 shrink-0 rounded-xl overflow-hidden border-2 transition-all cursor-pointer ${
+                      activeImageIndex === idx
+                        ? "border-[#FDEEE9] scale-105"
+                        : "border-white/20 opacity-65 hover:opacity-100"
+                    }`}
+                  >
+                    <Image
+                      src={img}
+                      alt={`Angle ${idx + 1}`}
+                      fill
+                      sizes="56px"
+                      className="object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

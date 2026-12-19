@@ -108,6 +108,8 @@ export default function AdminProductsPage() {
   const [newType, setNewType] = useState<"ready_made" | "custom_printing">("custom_printing");
   const [newMaterial, setNewMaterial] = useState("100% Bio-Washed Combed Cotton");
   const [newImage, setNewImage] = useState("");
+  const [extraImages, setExtraImages] = useState<string[]>([]);
+  const [pendingAngleUrl, setPendingAngleUrl] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newStock, setNewStock] = useState("50");
 
@@ -175,6 +177,8 @@ export default function AdminProductsPage() {
     setNewType("custom_printing");
     setNewMaterial("100% Bio-Washed Combed Cotton (240 GSM)");
     setNewImage("https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800&auto=format&fit=crop&q=80");
+    setExtraImages([]);
+    setPendingAngleUrl("");
     setNewDescription("Premium customized design with high-definition digital printing and bespoke text detailing.");
     setNewStock("50");
     setSeoTitle("");
@@ -195,6 +199,8 @@ export default function AdminProductsPage() {
     setNewType(preset.type);
     setNewMaterial(preset.material);
     setNewImage(preset.image);
+    setExtraImages([]);
+    setPendingAngleUrl("");
     setNewDescription(preset.description);
     setNewStock("45");
   };
@@ -206,7 +212,16 @@ export default function AdminProductsPage() {
     setNewCategory(p.category_name || "T-Shirts");
     setNewType((p.product_type as "ready_made" | "custom_printing") || "custom_printing");
     setNewMaterial(p.material || "High Quality Fabric / Composite");
-    setNewImage(p.primary_image || (typeof p.images?.[0] === "string" ? p.images[0] : p.images?.[0]?.image_url) || "");
+    const primaryUrl =
+      p.primary_image ||
+      (typeof p.images?.[0] === "string" ? p.images[0] : p.images?.[0]?.image_url) ||
+      "";
+    setNewImage(primaryUrl);
+    const otherUrls = (p.images || [])
+      .map((img) => (typeof img === "string" ? img : img.image_url))
+      .filter((url) => Boolean(url) && url !== primaryUrl);
+    setExtraImages(Array.from(new Set(otherUrls)));
+    setPendingAngleUrl("");
     setNewDescription(p.description || p.short_description || "");
     setNewStock(String(p.stock_quantity ?? 50));
     setSeoTitle(p.seo_title || "");
@@ -333,6 +348,9 @@ export default function AdminProductsPage() {
           newImage ||
           p.primary_image ||
           "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800&auto=format&fit=crop&q=80";
+        const allImageUrls = Array.from(
+          new Set([photoUrl, ...extraImages.map((u) => u.trim()).filter(Boolean)])
+        );
 
         return {
           ...p,
@@ -353,15 +371,14 @@ export default function AdminProductsPage() {
           geo_regions: parsedRegions.length > 0 ? parsedRegions : undefined,
           geo_faqs: cleanedFaqs.length > 0 ? cleanedFaqs : undefined,
           primary_image: photoUrl,
-          images: [
-            {
-              id: `img-${Date.now()}`,
-              product_id: p.id,
-              image_url: photoUrl,
-              display_order: 1,
-              is_primary: true,
-            },
-          ],
+          images: allImageUrls.map((url, idx) => ({
+            id: `img-${Date.now()}-${idx}`,
+            product_id: p.id,
+            image_url: url,
+            alt_text: idx === 0 ? newName : `${newName} — Angle ${idx + 1}`,
+            display_order: idx + 1,
+            is_primary: idx === 0,
+          })),
         };
       });
 
@@ -377,6 +394,9 @@ export default function AdminProductsPage() {
     const cleanSlug = `${newName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-4)}`;
     const photoUrl =
       newImage || "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800&auto=format&fit=crop&q=80";
+    const allImageUrls = Array.from(
+      new Set([photoUrl, ...extraImages.map((u) => u.trim()).filter(Boolean)])
+    );
 
     const created: Product = {
       id: newId,
@@ -409,15 +429,14 @@ export default function AdminProductsPage() {
       geo_regions: parsedRegions.length > 0 ? parsedRegions : undefined,
       geo_faqs: cleanedFaqs.length > 0 ? cleanedFaqs : undefined,
       primary_image: photoUrl,
-      images: [
-        {
-          id: `img-${Date.now()}`,
-          product_id: newId,
-          image_url: photoUrl,
-          display_order: 1,
-          is_primary: true,
-        },
-      ],
+      images: allImageUrls.map((url, idx) => ({
+        id: `img-${Date.now()}-${idx}`,
+        product_id: newId,
+        image_url: url,
+        alt_text: idx === 0 ? newName : `${newName} — Angle ${idx + 1}`,
+        display_order: idx + 1,
+        is_primary: idx === 0,
+      })),
       available_sizes: newCategory.toLowerCase().includes("t-shirt") || newCategory.toLowerCase().includes("hoodie")
         ? ["S", "M", "L", "XL", "XXL"]
         : undefined,
@@ -795,13 +814,95 @@ export default function AdminProductsPage() {
               </div>
 
               <ImageUploadField
-                label="Product Image (Upload File or Paste Unsplash URL)"
+                label="Primary Product Image (Front View)"
                 value={newImage}
                 onChange={setNewImage}
                 folder="products"
                 aspectRatio="square"
                 hint="Upload directly from device, or paste a high-resolution Unsplash/CDN link."
               />
+
+              {/* Multi-Angle Gallery Photos Section */}
+              <div className="rounded-2xl border border-stone-200 bg-[#FAF7F2]/80 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-[#242124]">
+                      Additional Angle Photos ({extraImages.length} added)
+                    </div>
+                    <p className="text-[11px] text-stone-500">
+                      Add back, side, close-up fabric, or lifestyle angles so shoppers can switch views &amp; use the magnifying glass.
+                    </p>
+                  </div>
+                </div>
+
+                {extraImages.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {extraImages.map((url, idx) => (
+                      <div
+                        key={`${url}-${idx}`}
+                        className="relative rounded-xl overflow-hidden border border-stone-200 bg-white group"
+                      >
+                        <div className="aspect-square relative bg-stone-100">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={url}
+                            alt={`Angle ${idx + 2}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 text-white text-[9px] font-bold">
+                            Angle {idx + 2}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1 p-1.5 bg-white border-t border-stone-100">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const oldPrimary = newImage;
+                              setNewImage(url);
+                              setExtraImages((prev) =>
+                                prev.map((item, i) => (i === idx ? oldPrimary : item)).filter(Boolean)
+                              );
+                            }}
+                            className="text-[10px] font-bold text-[#6D1835] hover:underline px-1 cursor-pointer"
+                          >
+                            Make Main
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExtraImages((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label={`Remove angle ${idx + 2}`}
+                            className="p-1 text-stone-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <ImageUploadField
+                  label="Add Another Angle Photo (Upload or Paste URL)"
+                  value={pendingAngleUrl}
+                  onChange={(url) => {
+                    const clean = url.trim();
+                    if (!clean) {
+                      setPendingAngleUrl("");
+                      return;
+                    }
+                    if (clean !== newImage && !extraImages.includes(clean)) {
+                      setExtraImages((prev) => [...prev, clean]);
+                      showToast("Added angle photo to gallery!");
+                    }
+                    setPendingAngleUrl("");
+                  }}
+                  folder="products"
+                  aspectRatio="square"
+                  hint="Each uploaded file or pasted URL is automatically added as a new product angle."
+                />
+              </div>
 
               <div>
                 <label className="block text-xs font-bold text-stone-700 mb-1">
