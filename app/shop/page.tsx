@@ -3,8 +3,9 @@
 import React, { useState, useMemo, useEffect, Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import { SEED_PRODUCTS, getStoredProducts } from "@/lib/data/store-data";
+import type { Product } from "@/lib/types";
 import ProductCard from "@/components/storefront/ProductCard";
 import DualPromoBanners from "@/components/storefront/DualPromoBanners";
 import { 
@@ -17,8 +18,7 @@ import {
   ChevronLeft, 
   ChevronRight,
   Check,
-  X,
-  Menu
+  X
 } from "lucide-react";
 
 // Canonical Category Definitions
@@ -90,14 +90,81 @@ const PRICE_CHIPS = [
   { label: "Above ₹2,000", min: 2000, max: 10000 },
 ];
 
+const CATEGORY_HERO_META: Record<
+  string,
+  { breadcrumb: string; title: string; subtitle: string; image: string }
+> = {
+  "t-shirts": {
+    breadcrumb: "T-Shirts",
+    title: "Custom Printed T-Shirts",
+    subtitle: "Ultra-soft 240 GSM combed cotton tees crafted with vivid high-definition DTF prints and your custom text.",
+    image: "https://images.unsplash.com/photo-1576566588028-4147f3842f27?auto=format&fit=crop&w=800&q=80",
+  },
+  "collar-tshirts": {
+    breadcrumb: "Collar T-Shirts",
+    title: "Premium Collar Polos",
+    subtitle: "Refined 260 GSM pique & knit collar t-shirts tailored for effortless everyday polish and custom monograms.",
+    image: "https://images.unsplash.com/photo-1586363104862-3a5e2ab60d99?auto=format&fit=crop&w=800&q=80",
+  },
+  mugs: {
+    breadcrumb: "Mugs",
+    title: "Personalized & Magic Mugs",
+    subtitle: "Heat-reveal magic mugs, pastel heart-handle keepsakes, and 24K gold-rim ceramic mugs made for every sip.",
+    image: "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=800&q=80",
+  },
+  cushions: {
+    breadcrumb: "Cushions",
+    title: "Memory Plush Cushions",
+    subtitle: "Micro-velvet custom cushions and cozy keepsakes designed to brighten sofas, beds, and heartfelt celebrations.",
+    image: "https://images.unsplash.com/photo-1584100936595-c0654b55a2e2?auto=format&fit=crop&w=800&q=80",
+  },
+  keychains: {
+    breadcrumb: "Keychains",
+    title: "Custom Keychains",
+    subtitle: "Scannable Spotify acrylic plaques, engraved titanium bars, braided leather, and rotating keepsake keychains.",
+    image: "https://images.unsplash.com/photo-1614064641938-3bbee52942c7?auto=format&fit=crop&w=800&q=80",
+  },
+  frames: {
+    breadcrumb: "Photo Frames",
+    title: "Personalized Photo Frames",
+    subtitle: "Crystal-clear frameless magnetic acrylic blocks and walnut keepsakes built to showcase your favorite memories.",
+    image: "https://images.unsplash.com/photo-1513519245088-0e12902e5a38?auto=format&fit=crop&w=800&q=80",
+  },
+  "phone-cases": {
+    breadcrumb: "Phone Cases",
+    title: "Custom Phone Cases",
+    subtitle: "Impact-resistant protective cases finished with fade-proof artwork, initials, and thoughtful personalization.",
+    image: "https://images.unsplash.com/photo-1586105251261-72a756497a11?auto=format&fit=crop&w=800&q=80",
+  },
+  bottles: {
+    breadcrumb: "Bottles",
+    title: "Smart & Custom Bottles",
+    subtitle: "Vacuum-insulated LED temperature flasks and engraved sippers built for desks, travel, and active routines.",
+    image: "https://images.unsplash.com/photo-1544816155-12df9643f363?auto=format&fit=crop&w=800&q=80",
+  },
+  hoodies: {
+    breadcrumb: "Hoodies",
+    title: "Embroidered Heavyweight Hoodies",
+    subtitle: "Cozy 380 GSM brushed fleece hoodies featuring bespoke Roman numeral dates and heirloom satin stitching.",
+    image: "https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=800&q=80",
+  },
+  corporate: {
+    breadcrumb: "Corporate Gifts",
+    title: "Curated Corporate Gifts",
+    subtitle: "Executive onboarding kits, custom branded apparel, and luxury team hampers crafted for memorable impressions.",
+    image: "https://images.unsplash.com/photo-1549465220-1a8b9238cd48?auto=format&fit=crop&w=800&q=80",
+  },
+};
+
 function ShopCatalog() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const categoryParam = searchParams.get("category");
   const searchQueryParam = searchParams.get("search");
   const occasionParam = searchParams.get("occasion");
   const maxPriceParam = searchParams.get("maxPrice");
 
-  const [allProducts, setAllProducts] = useState<any[]>(SEED_PRODUCTS);
+  const [allProducts, setAllProducts] = useState<Product[]>(SEED_PRODUCTS);
 
   useEffect(() => {
     const loadProducts = () => {
@@ -163,9 +230,7 @@ function ShopCatalog() {
   // Sync URL filter params if URL changes
   useEffect(() => {
     const t = setTimeout(() => {
-      if (categoryParam) {
-        setSelectedCategories([normalizeCategory(categoryParam)]);
-      }
+      setSelectedCategories(categoryParam ? [normalizeCategory(categoryParam)] : []);
       if (occasionParam) {
         setSelectedOccasions([occasionParam]);
       }
@@ -182,7 +247,8 @@ function ShopCatalog() {
 
   // Reset page when filters change
   useEffect(() => {
-    setCurrentPage(1);
+    const t = setTimeout(() => setCurrentPage(1), 0);
+    return () => clearTimeout(t);
   }, [
     selectedCategories,
     selectedPriceRange,
@@ -247,12 +313,28 @@ function ShopCatalog() {
     setSelectedRecipients([]);
     setSelectedColor(null);
     setInStockOnly(false);
+    if (categoryParam || occasionParam || maxPriceParam || searchQueryParam) {
+      router.replace("/shop");
+    }
   };
 
+  const activeCategoryMeta = useMemo(() => {
+    if (selectedCategories.length === 1) {
+      return CATEGORY_HERO_META[selectedCategories[0]] || null;
+    }
+    return null;
+  }, [selectedCategories]);
+
   const handleCategoryToggle = (id: string) => {
-    setSelectedCategories((prev) =>
-      prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]
-    );
+    const next = selectedCategories.includes(id)
+      ? selectedCategories.filter((c) => c !== id)
+      : [...selectedCategories, id];
+    setSelectedCategories(next);
+    if (next.length === 1) {
+      router.replace(`/shop?category=${next[0]}`, { scroll: false });
+    } else if (categoryParam) {
+      router.replace("/shop", { scroll: false });
+    }
   };
 
   const handleOccasionToggle = (occ: string) => {
@@ -644,15 +726,43 @@ function ShopCatalog() {
                   Home
                 </Link>
                 <span>&gt;</span>
-                <span className="text-[#5B132B] font-semibold">Shop All</span>
+                {activeCategoryMeta ? (
+                  <>
+                    <Link href="/shop" className="hover:text-[#5B132B]">
+                      Shop All
+                    </Link>
+                    <span>&gt;</span>
+                    <span className="text-[#5B132B] font-semibold">
+                      {activeCategoryMeta.breadcrumb}
+                    </span>
+                  </>
+                ) : searchQueryParam ? (
+                  <>
+                    <Link href="/shop" className="hover:text-[#5B132B]">
+                      Shop All
+                    </Link>
+                    <span>&gt;</span>
+                    <span className="text-[#5B132B] font-semibold">
+                      Search: {searchQueryParam}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-[#5B132B] font-semibold">Shop All</span>
+                )}
               </div>
 
               <h1 className="font-serif text-3xl sm:text-4xl md:text-5xl font-bold text-[#242124] tracking-tight">
-                Shop All Products
+                {activeCategoryMeta
+                  ? activeCategoryMeta.title
+                  : searchQueryParam
+                  ? `Results for "${searchQueryParam}"`
+                  : "Shop All Products"}
               </h1>
 
               <p className="text-xs sm:text-sm text-gray-600 max-w-xl leading-relaxed">
-                Explore our complete collection of personalized gifts, custom prints and unique merchandise.
+                {activeCategoryMeta
+                  ? activeCategoryMeta.subtitle
+                  : "Explore our complete collection of personalized gifts, custom prints and unique merchandise."}
               </p>
 
               {/* 3 Trust Badges Row */}
@@ -693,8 +803,11 @@ function ShopCatalog() {
             <div className="lg:col-span-5 hidden lg:flex justify-end">
               <div className="relative w-80 h-44 rounded-2xl overflow-hidden shadow-sm border border-white">
                 <Image
-                  src="https://images.unsplash.com/photo-1513519245088-0e12902e5a38?auto=format&fit=crop&w=800&q=80"
-                  alt="Shop All Products Montage"
+                  src={
+                    activeCategoryMeta?.image ||
+                    "https://images.unsplash.com/photo-1513519245088-0e12902e5a38?auto=format&fit=crop&w=800&q=80"
+                  }
+                  alt={activeCategoryMeta ? `${activeCategoryMeta.title} Showcase` : "Shop All Products Montage"}
                   fill
                   sizes="320px"
                   className="object-cover"

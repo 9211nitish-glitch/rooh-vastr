@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, Suspense } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import { 
   ShoppingBag, 
@@ -17,7 +17,6 @@ import {
   ArrowRight,
   Heart,
   User,
-  Building2,
   HelpCircle
 } from "lucide-react";
 import { useCart } from "@/lib/context/CartContext";
@@ -25,8 +24,87 @@ import { useWishlist } from "@/lib/context/WishlistContext";
 import { formatPrice } from "@/lib/utils";
 import GiftFinderModal from "@/components/ai/GiftFinderModal";
 
-export default function Header() {
+type NavItem = { name: string; href: string };
+
+function isNavItemActive(itemHref: string, pathname: string, activeCategory: string): boolean {
+  if (itemHref.startsWith("/shop?category=")) {
+    const linkCat = itemHref.split("category=")[1]?.toLowerCase() || "";
+    return pathname === "/shop" && activeCategory === linkCat;
+  }
+  if (itemHref === "/shop") {
+    return pathname === "/" || (pathname === "/shop" && !activeCategory);
+  }
+  return pathname === itemHref;
+}
+
+function DesktopCategoryNav({ categoriesNav }: { categoriesNav: NavItem[] }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeCategory = searchParams.get("category")?.toLowerCase() || "";
+
+  return (
+    <nav className="flex items-center space-x-4 sm:space-x-7 shrink-0 pr-2">
+      {categoriesNav.map((cat) => {
+        const isActive = isNavItemActive(cat.href, pathname, activeCategory);
+        return (
+          <Link
+            key={cat.name}
+            href={cat.href}
+            className={`whitespace-nowrap transition-colors pb-1 text-[11px] sm:text-xs ${
+              isActive
+                ? "font-bold text-[#6D1835] border-b-2 border-[#6D1835]"
+                : "text-stone-700 hover:text-[#6D1835]"
+            }`}
+          >
+            {cat.name}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function MobileCategoryNav({
+  categoriesNav,
+  onSelect,
+}: {
+  categoriesNav: NavItem[];
+  onSelect: () => void;
+}) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeCategory = searchParams.get("category")?.toLowerCase() || "";
+
+  return (
+    <>
+      {categoriesNav.map((link) => {
+        const isActive = isNavItemActive(link.href, pathname, activeCategory);
+        return (
+          <Link
+            key={link.name}
+            href={link.href}
+            onClick={onSelect}
+            className={`flex items-center justify-between py-2 text-sm border-b border-[#EAE0D5]/60 ${
+              isActive
+                ? "font-bold text-[#6D1835]"
+                : "font-medium text-[#242124] hover:text-[#6D1835]"
+            }`}
+          >
+            <span>{link.name}</span>
+            {isActive && (
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#6D1835]/10 text-[#6D1835]">
+                Active
+              </span>
+            )}
+          </Link>
+        );
+      })}
+    </>
+  );
+}
+
+export default function Header() {
+  const router = useRouter();
   const { items, itemCount, subtotal, isCartOpen, setIsCartOpen, updateQuantity, removeFromCart } = useCart();
   const { wishlistCount } = useWishlist();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -49,7 +127,7 @@ export default function Header() {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
-      window.location.href = `/shop?search=${encodeURIComponent(searchQuery.trim())}`;
+      router.push(`/shop?search=${encodeURIComponent(searchQuery.trim())}`);
     }
   };
 
@@ -207,26 +285,23 @@ export default function Header() {
         <div className="border-t border-stone-200 bg-white">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
             <div className="flex items-center justify-between text-xs font-medium text-stone-700 py-2 sm:py-2.5 overflow-x-auto scrollbar-none overscroll-x-contain">
-              <nav className="flex items-center space-x-4 sm:space-x-7 shrink-0 pr-2">
-                {categoriesNav.map((cat) => {
-                  const isActive =
-                    pathname === cat.href ||
-                    (cat.href === "/shop" && (pathname === "/" || pathname === "/shop"));
-                  return (
-                    <Link
-                      key={cat.name}
-                      href={cat.href}
-                      className={`whitespace-nowrap transition-colors pb-1 text-[11px] sm:text-xs ${
-                        isActive
-                          ? "font-bold text-[#6D1835] border-b-2 border-[#6D1835]"
-                          : "text-stone-700 hover:text-[#6D1835]"
-                      }`}
-                    >
-                      {cat.name}
-                    </Link>
-                  );
-                })}
-              </nav>
+              <Suspense
+                fallback={
+                  <nav className="flex items-center space-x-4 sm:space-x-7 shrink-0 pr-2">
+                    {categoriesNav.map((cat) => (
+                      <Link
+                        key={cat.name}
+                        href={cat.href}
+                        className="whitespace-nowrap transition-colors pb-1 text-[11px] sm:text-xs text-stone-700 hover:text-[#6D1835]"
+                      >
+                        {cat.name}
+                      </Link>
+                    ))}
+                  </nav>
+                }
+              >
+                <DesktopCategoryNav categoriesNav={categoriesNav} />
+              </Suspense>
 
               <div className="hidden lg:flex items-center gap-1.5 text-stone-600 hover:text-[#6D1835] transition-colors shrink-0 ml-6 pl-4 border-l border-stone-200">
                 <HelpCircle className="w-4 h-4 text-[#6D1835]" />
@@ -259,16 +334,12 @@ export default function Header() {
         {/* Mobile Navigation Drawer */}
         {isMobileMenuOpen && (
           <div className="lg:hidden border-t border-[#EAE0D5] bg-[#FAF7F2] px-4 pt-3 pb-6 space-y-3">
-            {categoriesNav.map((link) => (
-              <Link
-                key={link.name}
-                href={link.href}
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="flex items-center justify-between py-2 text-sm font-medium text-[#242124] hover:text-[#6D1835] border-b border-[#EAE0D5]/60"
-              >
-                <span>{link.name}</span>
-              </Link>
-            ))}
+            <Suspense fallback={null}>
+              <MobileCategoryNav
+                categoriesNav={categoriesNav}
+                onSelect={() => setIsMobileMenuOpen(false)}
+              />
+            </Suspense>
             <div className="pt-2">
               <button
                 type="button"
