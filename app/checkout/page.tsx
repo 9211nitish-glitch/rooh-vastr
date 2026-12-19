@@ -6,7 +6,14 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/context/CartContext";
 import { formatPrice } from "@/lib/utils";
-import type { PorterQuoteResult } from "@/lib/shipping/porter";
+import {
+  applyDeliveryAbsorptionRule,
+  DEFAULT_DELIVERY_RULE,
+  DeliveryRuleConfig,
+  generateRoohOrderId,
+  getDeliveryRuleConfig,
+  type PorterQuoteResult,
+} from "@/lib/shipping/porter";
 import {
   ShieldCheck,
   CreditCard,
@@ -43,6 +50,19 @@ export default function CheckoutPage() {
   // Live Porter / Courier Delivery Quote State
   const [deliveryQuote, setDeliveryQuote] = useState<PorterQuoteResult | null>(null);
   const [isCheckingQuote, setIsCheckingQuote] = useState(false);
+  const [deliveryRule, setDeliveryRule] = useState<DeliveryRuleConfig>(DEFAULT_DELIVERY_RULE);
+
+  useEffect(() => {
+    const syncRule = () => setDeliveryRule(getDeliveryRuleConfig());
+    const t = setTimeout(syncRule, 0);
+    window.addEventListener("rooh_delivery_rules_updated", syncRule);
+    window.addEventListener("storage", syncRule);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("rooh_delivery_rules_updated", syncRule);
+      window.removeEventListener("storage", syncRule);
+    };
+  }, []);
 
   // Payment method: "razorpay" | "cod"
   const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cod">("razorpay");
@@ -85,9 +105,18 @@ export default function CheckoutPage() {
     };
   }, [pincode, subtotal, city]);
 
-  // Dynamic Delivery Fee (Porter actual fare for Delhi NCR, Free above ₹999 outside NCR)
-  const fallbackShippingFee = subtotal >= 999 || subtotal === 0 ? 0 : 99;
-  const shippingFee = deliveryQuote ? deliveryQuote.fareInr : fallbackShippingFee;
+  // Dynamic Delivery Fee with Admin Absorption Threshold Rule
+  const fallbackShippingFee =
+    subtotal >= deliveryRule.nonNcrFreeAboveInr || subtotal === 0 ? 0 : 99;
+  const absorption = deliveryQuote
+    ? applyDeliveryAbsorptionRule(
+        deliveryQuote.fareInr,
+        deliveryQuote.isDelhiNcr,
+        subtotal,
+        deliveryRule
+      )
+    : null;
+  const shippingFee = absorption ? absorption.customerPaysInr : fallbackShippingFee;
   const grandTotal = subtotal + shippingFee;
 
   const handlePlaceOrder = (e: React.FormEvent) => {
@@ -99,7 +128,7 @@ export default function CheckoutPage() {
 
     setIsProcessing(true);
 
-    const generatedOrderId = `RV-ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+    const generatedOrderId = generateRoohOrderId();
 
     const orderRecord = {
       id: generatedOrderId,
@@ -122,6 +151,8 @@ export default function CheckoutPage() {
       bundle_label: bundleLabel,
       subtotal,
       shipping_fee: shippingFee,
+      actual_porter_fare: deliveryQuote?.fareInr ?? shippingFee,
+      store_absorbed_shipping: absorption?.storeBearsInr ?? 0,
       delivery_mode: deliveryQuote?.deliveryMode || "standard_courier",
       courier_name: deliveryQuote?.carrierName || "Pan-India Express Air",
       porter_quote: deliveryQuote || null,
@@ -364,8 +395,15 @@ export default function CheckoutPage() {
                             <Truck className="w-4 h-4 text-emerald-700" />
                             {deliveryQuote.carrierName} ({deliveryQuote.vehicleType})
                           </span>
-                          <span className="font-bold text-emerald-800 text-sm">
-                            {deliveryQuote.fareInr === 0 ? "FREE" : formatPrice(deliveryQuote.fareInr)}
+                          <span className="font-bold text-emerald-800 text-sm flex items-center gap-1.5">
+                            {absorption?.absorbedByStore && (
+                              <span className="text-xs text-stone-400 line-through font-normal">
+                                {formatPrice(deliveryQuote.fareInr)}
+                              </span>
+                            )}
+                            <span>
+                              {shippingFee === 0 ? "FREE" : formatPrice(shippingFee)}
+                            </span>
                           </span>
                         </div>
                         <div className="text-[11px] text-stone-600 flex flex-wrap items-center justify-between gap-2">
@@ -374,7 +412,9 @@ export default function CheckoutPage() {
                             ETA: {deliveryQuote.etaLabel}
                           </span>
                         </div>
-                        <p className="text-[10px] text-stone-500">{deliveryQuote.note}</p>
+                        <p className="text-[10px] text-emerald-700 font-semibold">
+                          {absorption?.ruleSummary || deliveryQuote.note}
+                        </p>
                       </>
                     ) : null}
                   </div>

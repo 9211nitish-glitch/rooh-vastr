@@ -258,6 +258,100 @@ export function buildEstimatedNcrQuote(
   };
 }
 
+export interface DeliveryRuleConfig {
+  enabled: boolean;
+  absorbLimitInr: number;
+  nonNcrFreeAboveInr: number;
+}
+
+export const DEFAULT_DELIVERY_RULE: DeliveryRuleConfig = {
+  enabled: true,
+  absorbLimitInr: 100,
+  nonNcrFreeAboveInr: 999,
+};
+
+export const DELIVERY_RULE_STORAGE_KEY = "rooh_delivery_rules";
+
+export function getDeliveryRuleConfig(): DeliveryRuleConfig {
+  if (typeof window === "undefined") return DEFAULT_DELIVERY_RULE;
+  try {
+    const raw = localStorage.getItem(DELIVERY_RULE_STORAGE_KEY);
+    if (!raw) return DEFAULT_DELIVERY_RULE;
+    const parsed = JSON.parse(raw);
+    return {
+      enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : true,
+      absorbLimitInr:
+        typeof parsed.absorbLimitInr === "number" && parsed.absorbLimitInr >= 0
+          ? parsed.absorbLimitInr
+          : 100,
+      nonNcrFreeAboveInr:
+        typeof parsed.nonNcrFreeAboveInr === "number" && parsed.nonNcrFreeAboveInr >= 0
+          ? parsed.nonNcrFreeAboveInr
+          : 999,
+    };
+  } catch {
+    return DEFAULT_DELIVERY_RULE;
+  }
+}
+
+export function saveDeliveryRuleConfig(config: DeliveryRuleConfig): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(DELIVERY_RULE_STORAGE_KEY, JSON.stringify(config));
+    window.dispatchEvent(new Event("rooh_delivery_rules_updated"));
+  } catch (err) {
+    console.error("Failed to save delivery rule config:", err);
+  }
+}
+
+export function applyDeliveryAbsorptionRule(
+  actualFareInr: number,
+  isDelhiNcr: boolean,
+  orderSubtotal: number,
+  config: DeliveryRuleConfig = DEFAULT_DELIVERY_RULE
+): {
+  customerPaysInr: number;
+  storeBearsInr: number;
+  absorbedByStore: boolean;
+  ruleSummary: string;
+} {
+  if (!isDelhiNcr) {
+    const standardCustomerPays =
+      orderSubtotal >= config.nonNcrFreeAboveInr || orderSubtotal === 0 ? 0 : 99;
+    return {
+      customerPaysInr: standardCustomerPays,
+      storeBearsInr: standardCustomerPays === 0 && orderSubtotal > 0 ? 99 : 0,
+      absorbedByStore: standardCustomerPays === 0 && orderSubtotal > 0,
+      ruleSummary:
+        standardCustomerPays === 0
+          ? `Free Pan-India delivery above ₹${config.nonNcrFreeAboveInr}`
+          : "Standard Pan-India courier charge",
+    };
+  }
+
+  if (config.enabled && actualFareInr <= config.absorbLimitInr) {
+    return {
+      customerPaysInr: 0,
+      storeBearsInr: actualFareInr,
+      absorbedByStore: true,
+      ruleSummary: `Free for customer (Porter ₹${actualFareInr} ≤ ₹${config.absorbLimitInr} covered by Rooh Vastr)`,
+    };
+  }
+
+  return {
+    customerPaysInr: actualFareInr,
+    storeBearsInr: 0,
+    absorbedByStore: false,
+    ruleSummary: config.enabled
+      ? `Porter fare ₹${actualFareInr} > ₹${config.absorbLimitInr} threshold (charged to customer)`
+      : `Customer pays actual Porter fare ₹${actualFareInr}`,
+  };
+}
+
+export function generateRoohOrderId(): string {
+  return `RV-ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+}
+
 export function getPorterStatusMeta(status: PorterTrackingStatus): {
   label: string;
   step: number;

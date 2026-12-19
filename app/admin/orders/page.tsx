@@ -20,6 +20,10 @@ import {
   PorterTrackingStatus,
   getPorterStatusMeta,
   interpolateRiderPoint,
+  DEFAULT_DELIVERY_RULE,
+  DeliveryRuleConfig,
+  getDeliveryRuleConfig,
+  saveDeliveryRuleConfig,
 } from "@/lib/shipping/porter";
 
 interface OrderItem {
@@ -40,6 +44,8 @@ interface Order {
   items: OrderItem[];
   subtotal?: number;
   shipping_fee?: number;
+  actual_porter_fare?: number;
+  store_absorbed_shipping?: number;
   grand_total: number;
   payment_method: "razorpay" | "cod";
   payment_status: "paid" | "pending_cod" | "refunded" | "failed";
@@ -71,9 +77,12 @@ export default function AdminOrdersPage() {
   const [isBookingPorter, setIsBookingPorter] = useState(false);
   const [isSendingWa, setIsSendingWa] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [deliveryRule, setDeliveryRule] = useState<DeliveryRuleConfig>(DEFAULT_DELIVERY_RULE);
+  const [ruleSavedBanner, setRuleSavedBanner] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => {
+      setDeliveryRule(getDeliveryRuleConfig());
       try {
         const stored = localStorage.getItem("rooh_orders");
         if (stored) {
@@ -431,6 +440,68 @@ export default function AdminOrdersPage() {
         </div>
       </div>
 
+      {/* Admin Delivery Cost Rule & Porter Threshold Control */}
+      <div className="bg-white p-5 rounded-3xl border border-stone-200/90 shadow-xs space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider">
+                Porter NCR Rule
+              </span>
+              <h2 className="font-serif text-base font-bold text-[#242124]">
+                Delivery Charge Absorption Threshold
+              </h2>
+            </div>
+            <p className="text-xs text-stone-500">
+              Jab Porter delivery fare threshold (₹{deliveryRule.absorbLimitInr}) se kam/barabar hoga to customer ko <strong>FREE</strong> milega (Rooh Vastr bear karega); isse upar customer pay karega.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-xs font-semibold text-[#242124] bg-[#FAF7F2] px-3 py-2 rounded-xl border border-stone-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={deliveryRule.enabled}
+                onChange={(e) =>
+                  setDeliveryRule((prev) => ({ ...prev, enabled: e.target.checked }))
+                }
+                className="w-4 h-4 accent-[#6D1835]"
+              />
+              <span>Auto-Absorb Active</span>
+            </label>
+
+            <div className="flex items-center gap-1.5 bg-[#FAF7F2] px-3 py-1.5 rounded-xl border border-stone-200">
+              <span className="text-xs font-bold text-stone-600">Free Under ₹</span>
+              <input
+                type="number"
+                min={0}
+                max={1000}
+                value={deliveryRule.absorbLimitInr}
+                onChange={(e) =>
+                  setDeliveryRule((prev) => ({
+                    ...prev,
+                    absorbLimitInr: Math.max(0, Number(e.target.value) || 0),
+                  }))
+                }
+                className="w-16 text-xs font-bold text-[#6D1835] bg-white px-2 py-1 rounded-lg border border-stone-300 focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                saveDeliveryRuleConfig(deliveryRule);
+                setRuleSavedBanner(true);
+                setTimeout(() => setRuleSavedBanner(false), 3000);
+              }}
+              className="px-4 py-2 rounded-xl bg-[#6D1835] hover:bg-[#521327] text-white text-xs font-bold shadow-xs cursor-pointer"
+            >
+              {ruleSavedBanner ? "Rule Saved ✓" : "Save Rule"}
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Filter Tabs & Search Bar */}
       <div className="bg-white p-4 rounded-2xl border border-stone-200/90 shadow-xs flex flex-col md:flex-row gap-4 items-center justify-between">
         {/* Status Filter Tabs */}
@@ -660,6 +731,25 @@ export default function AdminOrdersPage() {
                     </div>
                   </div>
                 ))}
+                {(selectedOrder.shipping_fee !== undefined ||
+                  selectedOrder.store_absorbed_shipping !== undefined) && (
+                  <div className="p-3 bg-stone-50 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600">
+                    <span>
+                      Customer Delivery Paid:{" "}
+                      <strong className="text-[#242124]">
+                        {selectedOrder.shipping_fee === 0
+                          ? "FREE (₹0)"
+                          : formatPrice(selectedOrder.shipping_fee || 0)}
+                      </strong>
+                    </span>
+                    <span>
+                      Store Absorbed (Porter Cost):{" "}
+                      <strong className="text-emerald-700">
+                        {formatPrice(selectedOrder.store_absorbed_shipping || 0)}
+                      </strong>
+                    </span>
+                  </div>
+                )}
                 <div className="p-3.5 bg-stone-50 flex items-center justify-between text-xs font-bold text-[#242124]">
                   <span>Grand Total</span>
                   <span className="text-base font-serif text-[#6D1835]">
