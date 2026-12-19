@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  STUDIO_ORIGIN,
   buildEstimatedNcrQuote,
   PorterQuoteResult,
 } from "@/lib/shipping/porter";
+import { getServerDeliveryRules } from "@/lib/shipping/rules-store";
 
 export async function POST(req: NextRequest) {
   try {
@@ -19,7 +19,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const estimated = buildEstimatedNcrQuote(pincode, subtotal, city);
+    const rules = await getServerDeliveryRules();
+    const estimated = buildEstimatedNcrQuote(pincode, subtotal, city, rules);
 
     const apiKey = process.env.PORTER_API_KEY?.trim();
     const baseUrl = (process.env.PORTER_BASE_URL || "https://pfe-apigw.porter.in").replace(/\/+$/, "");
@@ -34,8 +35,8 @@ export async function POST(req: NextRequest) {
           },
           body: JSON.stringify({
             pickup_details: {
-              lat: STUDIO_ORIGIN.lat,
-              lng: STUDIO_ORIGIN.lng,
+              lat: rules.pickupLat,
+              lng: rules.pickupLng,
             },
             drop_details: {
               lat: estimated.dropPoint.lat,
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
               mobile: {
                 country_code: "+91",
                 number:
-                  (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "9654861504").slice(-10),
+                  (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || rules.adminWhatsappNumber || "9654861504").slice(-10),
               },
             },
           }),
@@ -68,7 +69,7 @@ export async function POST(req: NextRequest) {
           const liveQuote: PorterQuoteResult = {
             ...estimated,
             providerMode: "live_api",
-            fareInr: liveFare,
+            fareInr: estimated.withinFreeRadius && subtotal >= rules.minOrderForFreeInr ? 0 : liveFare,
             etaMins: liveEtaMins,
             etaLabel: `${liveEtaMins}–${liveEtaMins + 15} mins (Live Porter API)`,
             vehicleType: twoWheeler?.type || estimated.vehicleType,

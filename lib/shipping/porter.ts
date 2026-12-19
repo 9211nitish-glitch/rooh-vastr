@@ -16,23 +16,56 @@ export type PorterTrackingStatus =
   | "delivered"
   | "cancelled";
 
+export interface DistanceSlab {
+  maxKm: number;
+  feeInr: number;
+  label: string;
+}
+
+export interface DeliveryRuleConfig {
+  enabled: boolean;
+  pickupLat: number;
+  pickupLng: number;
+  pickupPincode: string;
+  pickupLabel: string;
+  freeRadiusKm: number;
+  minOrderForFreeInr: number;
+  under5KmUnder500FeeInr: number;
+  surgeBufferPercent: number;
+  standardCourierFeeInr: number;
+  standardCourierFreeAboveInr: number;
+  distanceSlabs: DistanceSlab[];
+  adminWhatsappNumber: string;
+  // Backwards-compatible legacy aliases
+  absorbLimitInr: number;
+  nonNcrFreeAboveInr: number;
+}
+
 export interface PorterQuoteResult {
   serviceable: boolean;
   isDelhiNcr: boolean;
+  withinFreeRadius: boolean;
   deliveryMode: "porter_hyperlocal" | "standard_courier";
   providerMode: "live_api" | "sandbox_estimate";
+  distanceSource: "gps_osrm" | "address_osrm" | "pincode_osrm" | "pincode_estimate";
   carrierName: string;
   vehicleType: string;
   pincode: string;
   zoneLabel: string;
   distanceKm: number;
   fareInr: number;
+  baseSlabFeeInr: number;
   etaMins: number | null;
   etaLabel: string;
   quoteId: string;
   pickupPoint: GeoPoint;
   dropPoint: GeoPoint;
   note: string;
+  standardFallbackOption?: {
+    carrierName: string;
+    fareInr: number;
+    etaLabel: string;
+  } | null;
 }
 
 export interface PorterBookingEvent {
@@ -68,9 +101,36 @@ export interface PorterBookingRecord {
 export const STUDIO_ORIGIN: GeoPoint = {
   lat: 28.5494,
   lng: 77.2001,
-  label: "Rooh Vastr Studio Hub (Hauz Khas, South Delhi)",
+  label: "Rooh Vastr Studio Hub (Hauz Khas, New Delhi)",
   pincode: "110016",
 };
+
+export const DEFAULT_DISTANCE_SLABS: DistanceSlab[] = [
+  { maxKm: 8, feeInr: 110, label: "5–8 km Nearby NCR" },
+  { maxKm: 12, feeInr: 165, label: "8–12 km Mid NCR" },
+  { maxKm: 18, feeInr: 235, label: "12–18 km Extended NCR" },
+  { maxKm: 35, feeInr: 320, label: "18–35 km Cross-NCR" },
+];
+
+export const DEFAULT_DELIVERY_RULE: DeliveryRuleConfig = {
+  enabled: true,
+  pickupLat: STUDIO_ORIGIN.lat,
+  pickupLng: STUDIO_ORIGIN.lng,
+  pickupPincode: STUDIO_ORIGIN.pincode || "110016",
+  pickupLabel: STUDIO_ORIGIN.label,
+  freeRadiusKm: 5,
+  minOrderForFreeInr: 500,
+  under5KmUnder500FeeInr: 60,
+  surgeBufferPercent: 10,
+  standardCourierFeeInr: 79,
+  standardCourierFreeAboveInr: 999,
+  distanceSlabs: DEFAULT_DISTANCE_SLABS,
+  adminWhatsappNumber: "9654861504",
+  absorbLimitInr: 100,
+  nonNcrFreeAboveInr: 999,
+};
+
+export const DELIVERY_RULE_STORAGE_KEY = "rooh_delivery_rules";
 
 const NCR_PINCODE_ZONES: Record<string, { lat: number; lng: number; label: string }> = {
   "110001": { lat: 28.6315, lng: 77.2167, label: "Connaught Place, New Delhi" },
@@ -94,6 +154,82 @@ const NCR_PINCODE_ZONES: Record<string, { lat: number; lng: number; label: strin
   "201001": { lat: 28.6692, lng: 77.4538, label: "Ghaziabad Central" },
 };
 
+export function sanitizeDeliveryRuleConfig(
+  raw: Partial<DeliveryRuleConfig> | null | undefined
+): DeliveryRuleConfig {
+  if (!raw || typeof raw !== "object") return DEFAULT_DELIVERY_RULE;
+
+  const slabs =
+    Array.isArray(raw.distanceSlabs) && raw.distanceSlabs.length > 0
+      ? raw.distanceSlabs
+          .map((s) => ({
+            maxKm: Math.max(1, Number(s.maxKm) || 8),
+            feeInr: Math.max(0, Number(s.feeInr) || 0),
+            label: String(s.label || "").trim() || `Up to ${s.maxKm} km`,
+          }))
+          .sort((a, b) => a.maxKm - b.maxKm)
+      : DEFAULT_DISTANCE_SLABS;
+
+  const cleanPhone = String(raw.adminWhatsappNumber || DEFAULT_DELIVERY_RULE.adminWhatsappNumber)
+    .replace(/[^\d]/g, "")
+    .slice(-10);
+
+  return {
+    enabled: typeof raw.enabled === "boolean" ? raw.enabled : true,
+    pickupLat:
+      typeof raw.pickupLat === "number" && Number.isFinite(raw.pickupLat)
+        ? raw.pickupLat
+        : DEFAULT_DELIVERY_RULE.pickupLat,
+    pickupLng:
+      typeof raw.pickupLng === "number" && Number.isFinite(raw.pickupLng)
+        ? raw.pickupLng
+        : DEFAULT_DELIVERY_RULE.pickupLng,
+    pickupPincode:
+      typeof raw.pickupPincode === "string" && /^\d{6}$/.test(raw.pickupPincode.trim())
+        ? raw.pickupPincode.trim()
+        : DEFAULT_DELIVERY_RULE.pickupPincode,
+    pickupLabel:
+      typeof raw.pickupLabel === "string" && raw.pickupLabel.trim()
+        ? raw.pickupLabel.trim()
+        : DEFAULT_DELIVERY_RULE.pickupLabel,
+    freeRadiusKm:
+      typeof raw.freeRadiusKm === "number" && raw.freeRadiusKm >= 0
+        ? raw.freeRadiusKm
+        : DEFAULT_DELIVERY_RULE.freeRadiusKm,
+    minOrderForFreeInr:
+      typeof raw.minOrderForFreeInr === "number" && raw.minOrderForFreeInr >= 0
+        ? raw.minOrderForFreeInr
+        : DEFAULT_DELIVERY_RULE.minOrderForFreeInr,
+    under5KmUnder500FeeInr:
+      typeof raw.under5KmUnder500FeeInr === "number" && raw.under5KmUnder500FeeInr >= 0
+        ? raw.under5KmUnder500FeeInr
+        : DEFAULT_DELIVERY_RULE.under5KmUnder500FeeInr,
+    surgeBufferPercent:
+      typeof raw.surgeBufferPercent === "number" && raw.surgeBufferPercent >= 0
+        ? Math.min(100, raw.surgeBufferPercent)
+        : DEFAULT_DELIVERY_RULE.surgeBufferPercent,
+    standardCourierFeeInr:
+      typeof raw.standardCourierFeeInr === "number" && raw.standardCourierFeeInr >= 0
+        ? raw.standardCourierFeeInr
+        : DEFAULT_DELIVERY_RULE.standardCourierFeeInr,
+    standardCourierFreeAboveInr:
+      typeof raw.standardCourierFreeAboveInr === "number" && raw.standardCourierFreeAboveInr >= 0
+        ? raw.standardCourierFreeAboveInr
+        : DEFAULT_DELIVERY_RULE.standardCourierFreeAboveInr,
+    distanceSlabs: slabs,
+    adminWhatsappNumber:
+      cleanPhone.length === 10 ? cleanPhone : DEFAULT_DELIVERY_RULE.adminWhatsappNumber,
+    absorbLimitInr:
+      typeof raw.absorbLimitInr === "number" && raw.absorbLimitInr >= 0
+        ? raw.absorbLimitInr
+        : DEFAULT_DELIVERY_RULE.absorbLimitInr,
+    nonNcrFreeAboveInr:
+      typeof raw.nonNcrFreeAboveInr === "number" && raw.nonNcrFreeAboveInr >= 0
+        ? raw.nonNcrFreeAboveInr
+        : DEFAULT_DELIVERY_RULE.nonNcrFreeAboveInr,
+  };
+}
+
 export function isDelhiNcrPincode(rawPincode: string): boolean {
   const clean = (rawPincode || "").trim();
   if (!/^\d{6}$/.test(clean)) return false;
@@ -115,7 +251,6 @@ export function resolveNcrDropPoint(pincode: string, city?: string): GeoPoint {
     };
   }
 
-  // Deterministic coordinate spread inside Delhi NCR by prefix + last 3 digits
   const suffix = Number(clean.slice(3)) || 10;
   const latJitter = ((suffix % 23) - 11) * 0.0045;
   const lngJitter = ((suffix % 19) - 9) * 0.0055;
@@ -180,8 +315,9 @@ export function haversineKm(a: GeoPoint, b: GeoPoint): number {
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
   const dist = 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
-  // Multiply by ~1.25 road tortuosity factor, min 1.8km
-  return Number(Math.max(1.8, dist * 1.25).toFixed(1));
+  // Multiply by road tortuosity factor 1.25 unless tiny (<0.4km)
+  const adjusted = dist < 0.4 ? Math.max(0.5, dist) : dist * 1.25;
+  return Number(adjusted.toFixed(1));
 }
 
 export function interpolateRiderPoint(
@@ -202,99 +338,184 @@ export function interpolateRiderPoint(
   };
 }
 
-export function buildEstimatedNcrQuote(
-  pincode: string,
-  orderSubtotal: number,
-  city?: string
-): PorterQuoteResult {
-  const cleanPin = (pincode || "").trim();
-  const ncr = isDelhiNcrPincode(cleanPin);
+export function computeSlabFareForDistance(
+  distanceKm: number,
+  config: DeliveryRuleConfig
+): { baseSlabFeeInr: number; finalFareInr: number; slabLabel: string } {
+  const slabs =
+    config.distanceSlabs && config.distanceSlabs.length > 0
+      ? config.distanceSlabs
+      : DEFAULT_DISTANCE_SLABS;
 
-  if (!ncr) {
-    const standardFee = orderSubtotal >= 999 || orderSubtotal === 0 ? 0 : 99;
+  const matched = slabs.find((s) => distanceKm <= s.maxKm);
+  let baseSlabFeeInr = 0;
+  let slabLabel = "";
+
+  if (matched) {
+    baseSlabFeeInr = matched.feeInr;
+    slabLabel = matched.label;
+  } else {
+    const last = slabs[slabs.length - 1];
+    const extraKm = Math.max(0, Math.ceil(distanceKm - last.maxKm));
+    baseSlabFeeInr = last.feeInr + extraKm * 15;
+    slabLabel = `${last.maxKm}+ km Extended`;
+  }
+
+  const finalFareInr = Math.round(
+    baseSlabFeeInr * (1 + Math.max(0, config.surgeBufferPercent || 0) / 100)
+  );
+  return { baseSlabFeeInr, finalFareInr, slabLabel };
+}
+
+export function calculateRadiusDeliveryQuote(params: {
+  pincode: string;
+  orderSubtotal: number;
+  dropPoint: GeoPoint;
+  distanceKm: number;
+  distanceSource: PorterQuoteResult["distanceSource"];
+  isDelhiNcr: boolean;
+  config?: DeliveryRuleConfig;
+}): PorterQuoteResult {
+  const config = params.config || DEFAULT_DELIVERY_RULE;
+  const pickupPoint: GeoPoint = {
+    lat: config.pickupLat,
+    lng: config.pickupLng,
+    label: config.pickupLabel,
+    pincode: config.pickupPincode,
+  };
+
+  const standardCourierFare =
+    params.orderSubtotal >= config.standardCourierFreeAboveInr || params.orderSubtotal === 0
+      ? 0
+      : config.standardCourierFeeInr;
+
+  if (!params.isDelhiNcr) {
     return {
-      serviceable: /^\d{6}$/.test(cleanPin),
+      serviceable: /^\d{6}$/.test(params.pincode),
       isDelhiNcr: false,
+      withinFreeRadius: false,
       deliveryMode: "standard_courier",
       providerMode: "sandbox_estimate",
+      distanceSource: params.distanceSource,
       carrierName: "Pan-India Express Air",
       vehicleType: "Standard Surface / Air",
-      pincode: cleanPin,
-      zoneLabel: city ? `${city} (${cleanPin})` : `Pin ${cleanPin}`,
-      distanceKm: 0,
-      fareInr: standardFee,
+      pincode: params.pincode,
+      zoneLabel: params.dropPoint.label,
+      distanceKm: params.distanceKm,
+      fareInr: standardCourierFare,
+      baseSlabFeeInr: standardCourierFare,
       etaMins: null,
       etaLabel: "3–5 Business Days",
-      quoteId: `STD-${cleanPin || "000000"}`,
-      pickupPoint: STUDIO_ORIGIN,
-      dropPoint: { lat: 28.6139, lng: 77.209, label: city || cleanPin, pincode: cleanPin },
-      note: "Outside Delhi NCR: Standard Pan-India courier selected (Free above ₹999).",
+      quoteId: `STD-${params.pincode || "000000"}`,
+      pickupPoint,
+      dropPoint: params.dropPoint,
+      note: `Outside Delhi NCR: Standard Pan-India courier (Free above ₹${config.standardCourierFreeAboveInr}).`,
+      standardFallbackOption: null,
     };
   }
 
-  const dropPoint = resolveNcrDropPoint(cleanPin, city);
-  const distanceKm = haversineKm(STUDIO_ORIGIN, dropPoint);
-  // Realistic Delhi NCR Porter 2-Wheeler slab: ₹45 base (up to 2km) + ₹11/km
-  const fareInr = Math.round(45 + Math.max(0, distanceKm - 2) * 11);
-  const etaMins = Math.round(22 + distanceKm * 2.4);
+  const withinFreeRadius = params.distanceKm <= config.freeRadiusKm;
+  const etaMins = Math.round(20 + params.distanceKm * 2.5);
+
+  if (withinFreeRadius) {
+    const meetsMinOrder = params.orderSubtotal >= config.minOrderForFreeInr;
+    const isFree = config.enabled && meetsMinOrder;
+    const fee = isFree ? 0 : config.under5KmUnder500FeeInr;
+    const needed = Math.max(0, config.minOrderForFreeInr - params.orderSubtotal);
+
+    return {
+      serviceable: true,
+      isDelhiNcr: true,
+      withinFreeRadius: true,
+      deliveryMode: "porter_hyperlocal",
+      providerMode: "sandbox_estimate",
+      distanceSource: params.distanceSource,
+      carrierName: "Porter Hyperlocal",
+      vehicleType: "2-Wheeler Bike",
+      pincode: params.pincode,
+      zoneLabel: params.dropPoint.label,
+      distanceKm: params.distanceKm,
+      fareInr: fee,
+      baseSlabFeeInr: config.under5KmUnder500FeeInr,
+      etaMins,
+      etaLabel: `${etaMins}–${etaMins + 15} mins (Same-Day)`,
+      quoteId: `PRT-5KM-${params.pincode}-${Math.round(params.distanceKm * 10)}`,
+      pickupPoint,
+      dropPoint: params.dropPoint,
+      note: isFree
+        ? `FREE Delivery! Location is ${params.distanceKm} km away (within ${config.freeRadiusKm} km) & order ≥ ₹${config.minOrderForFreeInr}.`
+        : `Within ${config.freeRadiusKm} km (${params.distanceKm} km) — Add ₹${needed} more (min ₹${config.minOrderForFreeInr}) to unlock FREE delivery!`,
+      standardFallbackOption: null,
+    };
+  }
+
+  // Outside 5 km inside NCR -> use Admin Distance Slabs + Surge Buffer, plus offer cheaper 2-day courier option
+  const slab = computeSlabFareForDistance(params.distanceKm, config);
 
   return {
     serviceable: true,
     isDelhiNcr: true,
+    withinFreeRadius: false,
     deliveryMode: "porter_hyperlocal",
     providerMode: "sandbox_estimate",
+    distanceSource: params.distanceSource,
     carrierName: "Porter Hyperlocal",
     vehicleType: "2-Wheeler Bike",
-    pincode: cleanPin,
-    zoneLabel: dropPoint.label,
-    distanceKm,
-    fareInr,
+    pincode: params.pincode,
+    zoneLabel: params.dropPoint.label,
+    distanceKm: params.distanceKm,
+    fareInr: slab.finalFareInr,
+    baseSlabFeeInr: slab.baseSlabFeeInr,
     etaMins,
-    etaLabel: `${etaMins}–${etaMins + 15} mins (Same-Day NCR)`,
-    quoteId: `PRT-EST-${cleanPin}-${Math.round(distanceKm * 10)}`,
-    pickupPoint: STUDIO_ORIGIN,
-    dropPoint,
-    note: "Estimated Porter NCR 2-Wheeler fare shown (configure PORTER_API_KEY in env for live API rate).",
+    etaLabel: `${etaMins}–${etaMins + 20} mins (Same-Day NCR)`,
+    quoteId: `PRT-SLAB-${params.pincode}-${Math.round(params.distanceKm * 10)}`,
+    pickupPoint,
+    dropPoint: params.dropPoint,
+    note: `${params.distanceKm} km from studio (outside ${config.freeRadiusKm} km free zone) • ${slab.slabLabel} rate applied.`,
+    standardFallbackOption: {
+      carrierName: "Standard 2-Day Courier",
+      fareInr: standardCourierFare,
+      etaLabel: "2–3 Business Days",
+    },
   };
 }
 
-export interface DeliveryRuleConfig {
-  enabled: boolean;
-  absorbLimitInr: number;
-  minOrderForFreeInr: number;
-  nonNcrFreeAboveInr: number;
+export function buildEstimatedNcrQuote(
+  pincode: string,
+  orderSubtotal: number,
+  city?: string,
+  config: DeliveryRuleConfig = DEFAULT_DELIVERY_RULE
+): PorterQuoteResult {
+  const cleanPin = (pincode || "").trim();
+  const ncr = isDelhiNcrPincode(cleanPin);
+  const pickup: GeoPoint = {
+    lat: config.pickupLat,
+    lng: config.pickupLng,
+    label: config.pickupLabel,
+    pincode: config.pickupPincode,
+  };
+  const dropPoint = ncr
+    ? resolveNcrDropPoint(cleanPin, city)
+    : { lat: 28.6139, lng: 77.209, label: city ? `${city} (${cleanPin})` : `Pin ${cleanPin}`, pincode: cleanPin };
+  const distanceKm = ncr ? haversineKm(pickup, dropPoint) : 0;
+
+  return calculateRadiusDeliveryQuote({
+    pincode: cleanPin,
+    orderSubtotal,
+    dropPoint,
+    distanceKm,
+    distanceSource: "pincode_estimate",
+    isDelhiNcr: ncr,
+    config,
+  });
 }
-
-export const DEFAULT_DELIVERY_RULE: DeliveryRuleConfig = {
-  enabled: true,
-  absorbLimitInr: 100,
-  minOrderForFreeInr: 500,
-  nonNcrFreeAboveInr: 999,
-};
-
-export const DELIVERY_RULE_STORAGE_KEY = "rooh_delivery_rules";
 
 export function getDeliveryRuleConfig(): DeliveryRuleConfig {
   if (typeof window === "undefined") return DEFAULT_DELIVERY_RULE;
   try {
     const raw = localStorage.getItem(DELIVERY_RULE_STORAGE_KEY);
     if (!raw) return DEFAULT_DELIVERY_RULE;
-    const parsed = JSON.parse(raw);
-    return {
-      enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : true,
-      absorbLimitInr:
-        typeof parsed.absorbLimitInr === "number" && parsed.absorbLimitInr >= 0
-          ? parsed.absorbLimitInr
-          : 100,
-      minOrderForFreeInr:
-        typeof parsed.minOrderForFreeInr === "number" && parsed.minOrderForFreeInr >= 0
-          ? parsed.minOrderForFreeInr
-          : 500,
-      nonNcrFreeAboveInr:
-        typeof parsed.nonNcrFreeAboveInr === "number" && parsed.nonNcrFreeAboveInr >= 0
-          ? parsed.nonNcrFreeAboveInr
-          : 999,
-    };
+    return sanitizeDeliveryRuleConfig(JSON.parse(raw));
   } catch {
     return DEFAULT_DELIVERY_RULE;
   }
@@ -314,7 +535,8 @@ export function applyDeliveryAbsorptionRule(
   actualFareInr: number,
   isDelhiNcr: boolean,
   orderSubtotal: number,
-  config: DeliveryRuleConfig = DEFAULT_DELIVERY_RULE
+  config: DeliveryRuleConfig = DEFAULT_DELIVERY_RULE,
+  distanceKm?: number
 ): {
   customerPaysInr: number;
   storeBearsInr: number;
@@ -323,35 +545,30 @@ export function applyDeliveryAbsorptionRule(
 } {
   if (!isDelhiNcr) {
     const standardCustomerPays =
-      orderSubtotal >= config.nonNcrFreeAboveInr || orderSubtotal === 0 ? 0 : 99;
+      orderSubtotal >= config.standardCourierFreeAboveInr || orderSubtotal === 0 ? 0 : config.standardCourierFeeInr;
     return {
       customerPaysInr: standardCustomerPays,
-      storeBearsInr: standardCustomerPays === 0 && orderSubtotal > 0 ? 99 : 0,
+      storeBearsInr: standardCustomerPays === 0 && orderSubtotal > 0 ? config.standardCourierFeeInr : 0,
       absorbedByStore: standardCustomerPays === 0 && orderSubtotal > 0,
       ruleSummary:
         standardCustomerPays === 0
-          ? `Free Pan-India delivery above ₹${config.nonNcrFreeAboveInr}`
+          ? `Free Pan-India delivery above ₹${config.standardCourierFreeAboveInr}`
           : "Standard Pan-India courier charge",
     };
   }
 
   const meetsMinOrder = orderSubtotal >= config.minOrderForFreeInr;
-  if (config.enabled && meetsMinOrder && actualFareInr <= config.absorbLimitInr) {
+  const withinKm =
+    typeof distanceKm === "number"
+      ? distanceKm <= config.freeRadiusKm
+      : actualFareInr <= config.absorbLimitInr;
+
+  if (config.enabled && meetsMinOrder && withinKm) {
     return {
       customerPaysInr: 0,
-      storeBearsInr: actualFareInr,
+      storeBearsInr: actualFareInr > 0 ? actualFareInr : 60,
       absorbedByStore: true,
-      ruleSummary: `Free for customer (Order ≥ ₹${config.minOrderForFreeInr} & Porter ₹${actualFareInr} ≤ ₹${config.absorbLimitInr} covered by Rooh Vastr)`,
-    };
-  }
-
-  if (config.enabled && !meetsMinOrder && actualFareInr <= config.absorbLimitInr) {
-    const needed = Math.max(0, config.minOrderForFreeInr - orderSubtotal);
-    return {
-      customerPaysInr: actualFareInr,
-      storeBearsInr: 0,
-      absorbedByStore: false,
-      ruleSummary: `Shop ₹${needed} more (min ₹${config.minOrderForFreeInr}) to unlock FREE Porter delivery (₹${actualFareInr} value)`,
+      ruleSummary: `FREE Delivery (Within ${config.freeRadiusKm} km & Order ≥ ₹${config.minOrderForFreeInr})`,
     };
   }
 
@@ -359,9 +576,9 @@ export function applyDeliveryAbsorptionRule(
     customerPaysInr: actualFareInr,
     storeBearsInr: 0,
     absorbedByStore: false,
-    ruleSummary: config.enabled
-      ? `Porter fare ₹${actualFareInr} > ₹${config.absorbLimitInr} threshold (charged to customer)`
-      : `Customer pays actual Porter fare ₹${actualFareInr}`,
+    ruleSummary: withinKm
+      ? `Add ₹${Math.max(0, config.minOrderForFreeInr - orderSubtotal)} more (min ₹${config.minOrderForFreeInr}) for FREE delivery within ${config.freeRadiusKm} km`
+      : `Outside ${config.freeRadiusKm} km free zone — distance slab charge applied`,
   };
 }
 

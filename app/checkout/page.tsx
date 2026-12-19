@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/context/CartContext";
 import { formatPrice } from "@/lib/utils";
 import {
-  applyDeliveryAbsorptionRule,
   DEFAULT_DELIVERY_RULE,
   DeliveryRuleConfig,
   generateRoohOrderId,
@@ -22,6 +21,8 @@ import {
   Lock,
   ChevronRight,
   ShoppingBag,
+  MapPin,
+  Navigation,
 } from "lucide-react";
 
 export default function CheckoutPage() {
@@ -47,14 +48,28 @@ export default function CheckoutPage() {
   const [pincode, setPincode] = useState("");
   const [orderNotes, setOrderNotes] = useState("");
 
-  // Live Porter / Courier Delivery Quote State
+  // Live Porter / Road-Distance Delivery Quote State
   const [deliveryQuote, setDeliveryQuote] = useState<PorterQuoteResult | null>(null);
   const [isCheckingQuote, setIsCheckingQuote] = useState(false);
   const [deliveryRule, setDeliveryRule] = useState<DeliveryRuleConfig>(DEFAULT_DELIVERY_RULE);
+  const [customerCoords, setCustomerCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
+  const [selectedDeliveryOption, setSelectedDeliveryOption] = useState<"porter" | "standard">("porter");
 
   useEffect(() => {
     const syncRule = () => setDeliveryRule(getDeliveryRuleConfig());
     const t = setTimeout(syncRule, 0);
+    fetch("/api/shipping/rules")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success && d?.rules) {
+          setDeliveryRule(d.rules);
+        }
+      })
+      .catch(() => {
+        // fallback to localStorage
+      });
     window.addEventListener("rooh_delivery_rules_updated", syncRule);
     window.addEventListener("storage", syncRule);
     return () => {
@@ -69,9 +84,33 @@ export default function CheckoutPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
+  const handleUseMyGps = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGpsStatus("Browser GPS unavailable — enter PIN code & address below.");
+      return;
+    }
+    setIsLocatingGps(true);
+    setGpsStatus("Detecting exact GPS location...");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCustomerCoords({
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+        });
+        setGpsStatus("Exact GPS verified! Calculating road distance...");
+        setIsLocatingGps(false);
+      },
+      () => {
+        setGpsStatus("Location permission denied — using Address & PIN code check.");
+        setIsLocatingGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
   useEffect(() => {
     const cleanPin = pincode.trim();
-    if (!/^\d{6}$/.test(cleanPin)) {
+    if (!customerCoords && !/^\d{6}$/.test(cleanPin)) {
       const t = setTimeout(() => setDeliveryQuote(null), 0);
       return () => clearTimeout(t);
     }
@@ -80,44 +119,52 @@ export default function CheckoutPage() {
     const t = setTimeout(async () => {
       setIsCheckingQuote(true);
       try {
-        const res = await fetch("/api/shipping/porter/quote", {
+        const res = await fetch("/api/shipping/distance", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             pincode: cleanPin,
-            subtotal,
+            addressLine,
             city,
+            stateName,
+            subtotal,
+            customerLat: customerCoords?.lat,
+            customerLng: customerCoords?.lng,
           }),
         });
         const data = await res.json();
         if (!cancelled && res.ok && data.success && data.quote) {
           setDeliveryQuote(data.quote);
+          if (customerCoords) {
+            setGpsStatus(`Exact GPS verified (${data.quote.distanceKm} km by road)`);
+          }
         }
       } catch {
         // Keep standard fallback if offline
       } finally {
         if (!cancelled) setIsCheckingQuote(false);
       }
-    }, 250);
+    }, 350);
 
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [pincode, subtotal, city]);
+  }, [pincode, addressLine, city, stateName, subtotal, customerCoords]);
 
-  // Dynamic Delivery Fee with Admin Absorption Threshold Rule
+  // Dynamic Delivery Fee from 5 km OSRM Distance Engine + Dual Choice
   const fallbackShippingFee =
-    subtotal >= deliveryRule.nonNcrFreeAboveInr || subtotal === 0 ? 0 : 99;
-  const absorption = deliveryQuote
-    ? applyDeliveryAbsorptionRule(
-        deliveryQuote.fareInr,
-        deliveryQuote.isDelhiNcr,
-        subtotal,
-        deliveryRule
-      )
-    : null;
-  const shippingFee = absorption ? absorption.customerPaysInr : fallbackShippingFee;
+    subtotal >= deliveryRule.standardCourierFreeAboveInr || subtotal === 0
+      ? 0
+      : deliveryRule.standardCourierFeeInr;
+  const hasDualStandardOption = Boolean(deliveryQuote?.standardFallbackOption);
+  const effectiveDeliveryOption =
+    hasDualStandardOption && selectedDeliveryOption === "standard" ? "standard" : "porter";
+  const shippingFee = deliveryQuote
+    ? effectiveDeliveryOption === "standard" && deliveryQuote.standardFallbackOption
+      ? deliveryQuote.standardFallbackOption.fareInr
+      : deliveryQuote.fareInr
+    : fallbackShippingFee;
   const grandTotal = subtotal + shippingFee;
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
@@ -154,9 +201,20 @@ export default function CheckoutPage() {
       subtotal,
       shipping_fee: shippingFee,
       actual_porter_fare: deliveryQuote?.fareInr ?? shippingFee,
-      store_absorbed_shipping: absorption?.storeBearsInr ?? 0,
-      delivery_mode: deliveryQuote?.deliveryMode || "standard_courier",
-      courier_name: deliveryQuote?.carrierName || "Pan-India Express Air",
+      store_absorbed_shipping:
+        deliveryQuote?.withinFreeRadius && shippingFee === 0
+          ? deliveryRule.under5KmUnder500FeeInr
+          : 0,
+      distance_km: deliveryQuote?.distanceKm ?? 0,
+      within_free_radius: deliveryQuote?.withinFreeRadius ?? false,
+      delivery_mode:
+        effectiveDeliveryOption === "standard"
+          ? "standard_courier"
+          : deliveryQuote?.deliveryMode || "standard_courier",
+      courier_name:
+        effectiveDeliveryOption === "standard" && deliveryQuote?.standardFallbackOption
+          ? deliveryQuote.standardFallbackOption.carrierName
+          : deliveryQuote?.carrierName || "Pan-India Express Air",
       porter_quote: deliveryQuote || null,
       grand_total: grandTotal,
       payment_method: paymentMethod,
@@ -411,47 +469,125 @@ export default function CheckoutPage() {
                   />
                 </div>
 
-                {/* Live PIN Code Delivery & Porter Hyperlocal Fare Box */}
+                {/* Exact 5 km Road-Distance & GPS Check Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleUseMyGps}
+                    disabled={isLocatingGps}
+                    className="px-3.5 py-2 rounded-xl bg-[#6D1835]/10 hover:bg-[#6D1835] text-[#6D1835] hover:text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Navigation className="w-3.5 h-3.5" />
+                    <span>
+                      {isLocatingGps
+                        ? "Checking GPS..."
+                        : customerCoords
+                        ? "Re-Verify Exact GPS (5 km Check)"
+                        : "Verify Exact Location (GPS 5 km Free Check)"}
+                    </span>
+                  </button>
+                  {gpsStatus && (
+                    <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+                      <MapPin className="w-3 h-3" /> {gpsStatus}
+                    </span>
+                  )}
+                </div>
+
+                {/* Live PIN Code & 5 km Road-Distance Delivery Box */}
                 {(isCheckingQuote || deliveryQuote) && (
                   <div
-                    className={`rounded-2xl p-4 border text-xs space-y-1.5 ${
-                      deliveryQuote?.isDelhiNcr
-                        ? "bg-emerald-50/70 border-emerald-200"
+                    className={`rounded-2xl p-4 border text-xs space-y-2.5 ${
+                      deliveryQuote?.withinFreeRadius && shippingFee === 0
+                        ? "bg-emerald-50/80 border-emerald-300"
+                        : deliveryQuote?.isDelhiNcr
+                        ? "bg-amber-50/50 border-amber-200"
                         : "bg-stone-50 border-stone-200"
                     }`}
                   >
                     {isCheckingQuote ? (
                       <div className="flex items-center gap-2 font-semibold text-stone-600">
                         <Truck className="w-4 h-4 animate-pulse text-[#6D1835]" />
-                        <span>Calculating live Porter NCR delivery fare for PIN {pincode}...</span>
+                        <span>Checking actual road distance from Studio Hub...</span>
                       </div>
                     ) : deliveryQuote ? (
                       <>
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-bold text-[#242124] flex items-center gap-1.5">
                             <Truck className="w-4 h-4 text-emerald-700" />
-                            {deliveryQuote.carrierName} ({deliveryQuote.vehicleType})
+                            {deliveryQuote.isDelhiNcr
+                              ? `Distance: ${deliveryQuote.distanceKm} km (${
+                                  deliveryQuote.withinFreeRadius
+                                    ? `Inside ${deliveryRule.freeRadiusKm} km Free Zone`
+                                    : `Outside ${deliveryRule.freeRadiusKm} km Zone`
+                                })`
+                              : `${deliveryQuote.carrierName} (${deliveryQuote.vehicleType})`}
                           </span>
-                          <span className="font-bold text-emerald-800 text-sm flex items-center gap-1.5">
-                            {absorption?.absorbedByStore && (
-                              <span className="text-xs text-stone-400 line-through font-normal">
-                                {formatPrice(deliveryQuote.fareInr)}
-                              </span>
-                            )}
-                            <span>
-                              {shippingFee === 0 ? "FREE" : formatPrice(shippingFee)}
-                            </span>
+                          <span className="font-bold text-emerald-800 text-sm">
+                            {shippingFee === 0 ? "FREE" : formatPrice(shippingFee)}
                           </span>
                         </div>
+
                         <div className="text-[11px] text-stone-600 flex flex-wrap items-center justify-between gap-2">
-                          <span>Zone: {deliveryQuote.zoneLabel}</span>
+                          <span>Drop: {deliveryQuote.zoneLabel}</span>
                           <span className="font-semibold text-[#6D1835]">
-                            ETA: {deliveryQuote.etaLabel}
+                            ETA:{" "}
+                            {effectiveDeliveryOption === "standard" &&
+                            deliveryQuote.standardFallbackOption
+                              ? deliveryQuote.standardFallbackOption.etaLabel
+                              : deliveryQuote.etaLabel}
                           </span>
                         </div>
-                        <p className="text-[10px] text-emerald-700 font-semibold">
-                          {absorption?.ruleSummary || deliveryQuote.note}
+
+                        <p className="text-[11px] font-semibold text-emerald-800">
+                          {deliveryQuote.note}
                         </p>
+
+                        {/* Dual Delivery Choice when Outside 5 km inside NCR */}
+                        {deliveryQuote.standardFallbackOption && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDeliveryOption("porter")}
+                              className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                                effectiveDeliveryOption === "porter"
+                                  ? "border-2 border-[#6D1835] bg-white shadow-xs"
+                                  : "border-stone-200 bg-white/70"
+                              }`}
+                            >
+                              <div className="flex justify-between font-bold text-[#242124]">
+                                <span>Same-Day Porter Express</span>
+                                <span className="text-[#6D1835]">
+                                  {formatPrice(deliveryQuote.fareInr)}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-stone-500">
+                                {deliveryQuote.etaLabel} • Live Map
+                              </div>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDeliveryOption("standard")}
+                              className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                                effectiveDeliveryOption === "standard"
+                                  ? "border-2 border-[#6D1835] bg-white shadow-xs"
+                                  : "border-stone-200 bg-white/70"
+                              }`}
+                            >
+                              <div className="flex justify-between font-bold text-[#242124]">
+                                <span>{deliveryQuote.standardFallbackOption.carrierName}</span>
+                                <span className="text-emerald-700">
+                                  {deliveryQuote.standardFallbackOption.fareInr === 0
+                                    ? "FREE"
+                                    : formatPrice(deliveryQuote.standardFallbackOption.fareInr)}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-stone-500">
+                                {deliveryQuote.standardFallbackOption.etaLabel} • Budget Saver
+                              </div>
+                            </button>
+                          </div>
+                        )}
                       </>
                     ) : null}
                   </div>

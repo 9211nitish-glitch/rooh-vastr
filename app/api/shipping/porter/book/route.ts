@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  STUDIO_ORIGIN,
+  GeoPoint,
   PorterBookingRecord,
   haversineKm,
   interpolateRiderPoint,
   resolveNcrDropPoint,
   isDelhiNcrPincode,
 } from "@/lib/shipping/porter";
+import { getServerDeliveryRules } from "@/lib/shipping/rules-store";
 import { savePorterBooking } from "@/lib/shipping/tracking-store";
 
 export async function POST(req: NextRequest) {
@@ -38,15 +39,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const rules = await getServerDeliveryRules();
+    const pickupOrigin: GeoPoint = {
+      lat: rules.pickupLat,
+      lng: rules.pickupLng,
+      label: rules.pickupLabel,
+      pincode: rules.pickupPincode,
+    };
+
     const dropPoint = resolveNcrDropPoint(pincode, city);
-    const distanceKm = haversineKm(STUDIO_ORIGIN, dropPoint);
+    const distanceKm = haversineKm(pickupOrigin, dropPoint);
     const estFare = Math.round(45 + Math.max(0, distanceKm - 2) * 11);
     const estEta = Math.round(25 + distanceKm * 2.4);
     const nowIso = new Date().toISOString();
 
     const apiKey = process.env.PORTER_API_KEY?.trim();
     const baseUrl = (process.env.PORTER_BASE_URL || "https://pfe-apigw.porter.in").replace(/\/+$/, "");
-    const studioPhone = (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "9654861504").slice(-10);
+    const studioPhone = (
+      process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ||
+      rules.adminWhatsappNumber ||
+      "9654861504"
+    ).slice(-10);
 
     if (apiKey) {
       try {
@@ -69,13 +82,13 @@ export async function POST(req: NextRequest) {
             pickup_details: {
               address: {
                 apartment_address: "Rooh Vastr Fulfillment Studio",
-                street_address1: STUDIO_ORIGIN.label,
+                street_address1: pickupOrigin.label,
                 city: "New Delhi",
                 state: "Delhi",
-                pincode: STUDIO_ORIGIN.pincode,
+                pincode: pickupOrigin.pincode,
                 country: "India",
-                lat: STUDIO_ORIGIN.lat,
-                lng: STUDIO_ORIGIN.lng,
+                lat: pickupOrigin.lat,
+                lng: pickupOrigin.lng,
                 contact_details: {
                   name: "Rooh Vastr Studio",
                   phone_number: `+91${studioPhone}`,
@@ -119,9 +132,9 @@ export async function POST(req: NextRequest) {
             distanceKm,
             etaMins: estEta,
             trackingUrl: data.tracking_url || undefined,
-            pickupPoint: STUDIO_ORIGIN,
+            pickupPoint: pickupOrigin,
             dropPoint,
-            riderPoint: interpolateRiderPoint(STUDIO_ORIGIN, dropPoint, 12),
+            riderPoint: interpolateRiderPoint(pickupOrigin, dropPoint, 12),
             riderName: "Assigning nearby Porter partner...",
             riderPhone: "Via Porter Live Link",
             riderVehicle: "Porter 2-Wheeler",
@@ -164,9 +177,9 @@ export async function POST(req: NextRequest) {
       fareInr: estFare,
       distanceKm,
       etaMins: estEta,
-      pickupPoint: STUDIO_ORIGIN,
+      pickupPoint: pickupOrigin,
       dropPoint,
-      riderPoint: interpolateRiderPoint(STUDIO_ORIGIN, dropPoint, 22),
+      riderPoint: interpolateRiderPoint(pickupOrigin, dropPoint, 22),
       riderName: "Rajesh Kumar",
       riderPhone: "+91 98110 44210",
       riderVehicle: "DL 3S CR 4821",

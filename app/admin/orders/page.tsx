@@ -24,6 +24,7 @@ import {
   DeliveryRuleConfig,
   getDeliveryRuleConfig,
   saveDeliveryRuleConfig,
+  type PorterQuoteResult,
 } from "@/lib/shipping/porter";
 
 interface OrderItem {
@@ -79,10 +80,28 @@ export default function AdminOrdersPage() {
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [deliveryRule, setDeliveryRule] = useState<DeliveryRuleConfig>(DEFAULT_DELIVERY_RULE);
   const [ruleSavedBanner, setRuleSavedBanner] = useState(false);
+  const [isLocatingStudio, setIsLocatingStudio] = useState(false);
+  const [testPin, setTestPin] = useState("110017");
+  const [testAddress, setTestAddress] = useState("Malviya Nagar, New Delhi");
+  const [testSubtotal, setTestSubtotal] = useState("799");
+  const [testQuoteResult, setTestQuoteResult] = useState<PorterQuoteResult | null>(null);
+  const [isTestingQuote, setIsTestingQuote] = useState(false);
+  const [overrideDeliveryFee, setOverrideDeliveryFee] = useState("");
 
   useEffect(() => {
     const t = setTimeout(() => {
       setDeliveryRule(getDeliveryRuleConfig());
+      fetch("/api/shipping/rules")
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.success && d?.rules) {
+            setDeliveryRule(d.rules);
+            saveDeliveryRuleConfig(d.rules);
+          }
+        })
+        .catch(() => {
+          // keep local rule
+        });
       try {
         const stored = localStorage.getItem("rooh_orders");
         if (stored) {
@@ -337,6 +356,109 @@ export default function AdminOrdersPage() {
     notifyFeedback(`Live tracking updated: ${meta.label}`);
   };
 
+  const handleSaveDeliveryRules = async () => {
+    saveDeliveryRuleConfig(deliveryRule);
+    try {
+      await fetch("/api/shipping/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rules: deliveryRule }),
+      });
+    } catch {
+      // localStorage already updated
+    }
+    setRuleSavedBanner(true);
+    setTimeout(() => setRuleSavedBanner(false), 3000);
+  };
+
+  const handleLocateStudioGps = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    setIsLocatingStudio(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setDeliveryRule((prev) => ({
+          ...prev,
+          pickupLat: Number(pos.coords.latitude.toFixed(5)),
+          pickupLng: Number(pos.coords.longitude.toFixed(5)),
+          pickupLabel: "Rooh Vastr Studio (Verified GPS Location)",
+        }));
+        setIsLocatingStudio(false);
+      },
+      () => setIsLocatingStudio(false),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handleTestDistanceQuote = async () => {
+    setIsTestingQuote(true);
+    try {
+      const res = await fetch("/api/shipping/distance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pincode: testPin.trim(),
+          addressLine: testAddress.trim(),
+          subtotal: Number(testSubtotal) || 0,
+          ruleOverride: deliveryRule,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.quote) {
+        setTestQuoteResult(data.quote);
+      }
+    } finally {
+      setIsTestingQuote(false);
+    }
+  };
+
+  const handleApplyDeliveryOverride = async (order: Order, sendWhatsappAlert: boolean) => {
+    const newFee = Math.max(0, Number(overrideDeliveryFee));
+    if (Number.isNaN(newFee)) return;
+    const baseSub =
+      typeof order.subtotal === "number"
+        ? order.subtotal
+        : Math.max(0, order.grand_total - (order.shipping_fee || 0));
+    const newGrandTotal = baseSub + newFee;
+
+    const updated = orders.map((o) =>
+      o.id === order.id
+        ? {
+            ...o,
+            shipping_fee: newFee,
+            grand_total: newGrandTotal,
+          }
+        : o
+    );
+    saveOrders(updated);
+    setSelectedOrder((prev) =>
+      prev && prev.id === order.id
+        ? { ...prev, shipping_fee: newFee, grand_total: newGrandTotal }
+        : prev
+    );
+
+    if (sendWhatsappAlert) {
+      setIsSendingWa(true);
+      const msg = `Namaste ${order.customer_name}! Update for your Rooh Vastr order *${order.id}*: Delivery charge for your address is *₹${newFee}* (Updated Total Payable: *₹${newGrandTotal}*). Please confirm or pay at checkout/WhatsApp.`;
+      try {
+        await fetch("/api/admin/whatsapp/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone: order.customer_phone,
+            message: msg,
+          }),
+        });
+        notifyFeedback(`Delivery charge ₹${newFee} updated & sent on WhatsApp!`);
+      } catch {
+        notifyFeedback(`Delivery charge updated to ₹${newFee}.`);
+      } finally {
+        setIsSendingWa(false);
+      }
+    } else {
+      notifyFeedback(`Delivery charge updated to ₹${newFee} (Total ₹${newGrandTotal}).`);
+    }
+  };
+
   const handleSendWhatsAppTracking = async (order: Order) => {
     setIsSendingWa(true);
     const trackUrl = `${window.location.origin}/track-order?orderId=${order.id}`;
@@ -440,81 +562,289 @@ export default function AdminOrdersPage() {
         </div>
       </div>
 
-      {/* Admin Delivery Cost Rule & Porter Threshold Control */}
-      <div className="bg-white p-5 rounded-3xl border border-stone-200/90 shadow-xs space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      {/* Admin 5 km Delivery Cost Rule, Pickup Hub, Slabs & WhatsApp Alert Control */}
+      <div className="bg-white p-5 sm:p-6 rounded-3xl border border-stone-200/90 shadow-xs space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-stone-100 pb-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider">
-                Porter NCR Rule
+                5 km Road Radius + WhatsApp Alerts
               </span>
-              <h2 className="font-serif text-base font-bold text-[#242124]">
-                Delivery Charge Absorption Threshold
+              <h2 className="font-serif text-lg font-bold text-[#242124]">
+                Smart Delivery Pricing &amp; Order Alert Settings
               </h2>
             </div>
             <p className="text-xs text-stone-500">
-              Jab order kam se kam <strong>₹{deliveryRule.minOrderForFreeInr}</strong> ka ho aur Porter fare <strong>₹{deliveryRule.absorbLimitInr}</strong> se kam/barabar ho to customer ko <strong>FREE</strong> milega (Rooh Vastr bear karega); isse upar customer pay karega.
+              Location within <strong>{deliveryRule.freeRadiusKm} km</strong> + Order ≥{" "}
+              <strong>₹{deliveryRule.minOrderForFreeInr}</strong> = <strong>FREE Delivery</strong>. Isse door hone par Admin slabs checkout par add honge &amp; har order aapke WhatsApp par aayega.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-xs font-semibold text-[#242124] bg-[#FAF7F2] px-3 py-2 rounded-xl border border-stone-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={deliveryRule.enabled}
-                onChange={(e) =>
-                  setDeliveryRule((prev) => ({ ...prev, enabled: e.target.checked }))
-                }
-                className="w-4 h-4 accent-[#6D1835]"
-              />
-              <span>Auto-Absorb Active</span>
+          <button
+            type="button"
+            onClick={handleSaveDeliveryRules}
+            className="px-5 py-2.5 rounded-xl bg-[#6D1835] hover:bg-[#521327] text-white text-xs font-bold shadow-sm cursor-pointer shrink-0"
+          >
+            {ruleSavedBanner ? "All Settings Saved & Synced ✓" : "Save All Settings"}
+          </button>
+        </div>
+
+        {/* Row 1: Studio Pickup Hub + Admin WhatsApp Number */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-[#FAF7F2] p-4 rounded-2xl border border-stone-200/80">
+          <div className="md:col-span-5 space-y-1">
+            <label className="text-[11px] font-bold text-stone-600 uppercase">
+              Studio Pickup Location Label
             </label>
-
-            <div className="flex items-center gap-1.5 bg-[#FAF7F2] px-3 py-1.5 rounded-xl border border-stone-200">
-              <span className="text-xs font-bold text-stone-600">Free Under ₹</span>
-              <input
-                type="number"
-                min={0}
-                max={1000}
-                value={deliveryRule.absorbLimitInr}
-                onChange={(e) =>
-                  setDeliveryRule((prev) => ({
-                    ...prev,
-                    absorbLimitInr: Math.max(0, Number(e.target.value) || 0),
-                  }))
-                }
-                className="w-16 text-xs font-bold text-[#6D1835] bg-white px-2 py-1 rounded-lg border border-stone-300 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5 bg-[#FAF7F2] px-3 py-1.5 rounded-xl border border-stone-200">
-              <span className="text-xs font-bold text-stone-600">Min Order ₹</span>
-              <input
-                type="number"
-                min={0}
-                max={10000}
-                value={deliveryRule.minOrderForFreeInr}
-                onChange={(e) =>
-                  setDeliveryRule((prev) => ({
-                    ...prev,
-                    minOrderForFreeInr: Math.max(0, Number(e.target.value) || 0),
-                  }))
-                }
-                className="w-16 text-xs font-bold text-[#6D1835] bg-white px-2 py-1 rounded-lg border border-stone-300 focus:outline-none"
-              />
-            </div>
-
+            <input
+              type="text"
+              value={deliveryRule.pickupLabel}
+              onChange={(e) =>
+                setDeliveryRule((prev) => ({ ...prev, pickupLabel: e.target.value }))
+              }
+              className="w-full text-xs px-3 py-2 rounded-xl border border-stone-300 bg-white"
+            />
+          </div>
+          <div className="md:col-span-2 space-y-1">
+            <label className="text-[11px] font-bold text-stone-600 uppercase">
+              Pickup PIN
+            </label>
+            <input
+              type="text"
+              maxLength={6}
+              value={deliveryRule.pickupPincode}
+              onChange={(e) =>
+                setDeliveryRule((prev) => ({ ...prev, pickupPincode: e.target.value }))
+              }
+              className="w-full text-xs px-3 py-2 rounded-xl border border-stone-300 bg-white font-mono"
+            />
+          </div>
+          <div className="md:col-span-2 space-y-1">
+            <label className="text-[11px] font-bold text-stone-600 uppercase">
+              Admin WhatsApp Alert #
+            </label>
+            <input
+              type="text"
+              maxLength={10}
+              placeholder="9654861504"
+              value={deliveryRule.adminWhatsappNumber}
+              onChange={(e) =>
+                setDeliveryRule((prev) => ({
+                  ...prev,
+                  adminWhatsappNumber: e.target.value.replace(/[^\d]/g, "").slice(0, 10),
+                }))
+              }
+              className="w-full text-xs px-3 py-2 rounded-xl border border-stone-300 bg-white font-mono font-bold text-[#6D1835]"
+            />
+          </div>
+          <div className="md:col-span-3 flex flex-col justify-end gap-1">
             <button
               type="button"
-              onClick={() => {
-                saveDeliveryRuleConfig(deliveryRule);
-                setRuleSavedBanner(true);
-                setTimeout(() => setRuleSavedBanner(false), 3000);
-              }}
-              className="px-4 py-2 rounded-xl bg-[#6D1835] hover:bg-[#521327] text-white text-xs font-bold shadow-xs cursor-pointer"
+              onClick={handleLocateStudioGps}
+              disabled={isLocatingStudio}
+              className="w-full px-3 py-2 rounded-xl bg-white hover:bg-[#6D1835] text-[#6D1835] hover:text-white border border-[#6D1835]/40 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              {ruleSavedBanner ? "Rule Saved ✓" : "Save Rule"}
+              <Navigation className="w-3.5 h-3.5" />
+              <span>{isLocatingStudio ? "Detecting GPS..." : "Use My Current GPS"}</span>
             </button>
+            <span className="text-[10px] text-stone-500 font-mono text-center">
+              {deliveryRule.pickupLat}, {deliveryRule.pickupLng}
+            </span>
+          </div>
+        </div>
+
+        {/* Row 2: Thresholds & Distance Slabs */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          <label className="flex items-center gap-2 text-xs font-semibold text-[#242124] bg-[#FAF7F2] px-3 py-2 rounded-xl border border-stone-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={deliveryRule.enabled}
+              onChange={(e) =>
+                setDeliveryRule((prev) => ({ ...prev, enabled: e.target.checked }))
+              }
+              className="w-4 h-4 accent-[#6D1835]"
+            />
+            <span>5 km Free Rule On</span>
+          </label>
+
+          <div className="bg-[#FAF7F2] px-3 py-1.5 rounded-xl border border-stone-200">
+            <span className="text-[10px] font-bold text-stone-500 block">Free Radius (km)</span>
+            <input
+              type="number"
+              min={0}
+              max={30}
+              value={deliveryRule.freeRadiusKm}
+              onChange={(e) =>
+                setDeliveryRule((prev) => ({
+                  ...prev,
+                  freeRadiusKm: Math.max(0, Number(e.target.value) || 0),
+                }))
+              }
+              className="w-full text-xs font-bold text-[#6D1835] bg-transparent focus:outline-none"
+            />
+          </div>
+
+          <div className="bg-[#FAF7F2] px-3 py-1.5 rounded-xl border border-stone-200">
+            <span className="text-[10px] font-bold text-stone-500 block">Min Order (₹)</span>
+            <input
+              type="number"
+              min={0}
+              value={deliveryRule.minOrderForFreeInr}
+              onChange={(e) =>
+                setDeliveryRule((prev) => ({
+                  ...prev,
+                  minOrderForFreeInr: Math.max(0, Number(e.target.value) || 0),
+                }))
+              }
+              className="w-full text-xs font-bold text-[#6D1835] bg-transparent focus:outline-none"
+            />
+          </div>
+
+          <div className="bg-[#FAF7F2] px-3 py-1.5 rounded-xl border border-stone-200">
+            <span className="text-[10px] font-bold text-stone-500 block">&lt;5km &lt;₹500 Fee</span>
+            <input
+              type="number"
+              min={0}
+              value={deliveryRule.under5KmUnder500FeeInr}
+              onChange={(e) =>
+                setDeliveryRule((prev) => ({
+                  ...prev,
+                  under5KmUnder500FeeInr: Math.max(0, Number(e.target.value) || 0),
+                }))
+              }
+              className="w-full text-xs font-bold text-[#6D1835] bg-transparent focus:outline-none"
+            />
+          </div>
+
+          <div className="bg-[#FAF7F2] px-3 py-1.5 rounded-xl border border-stone-200">
+            <span className="text-[10px] font-bold text-stone-500 block">Surge Buffer (%)</span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={deliveryRule.surgeBufferPercent}
+              onChange={(e) =>
+                setDeliveryRule((prev) => ({
+                  ...prev,
+                  surgeBufferPercent: Math.max(0, Number(e.target.value) || 0),
+                }))
+              }
+              className="w-full text-xs font-bold text-[#6D1835] bg-transparent focus:outline-none"
+            />
+          </div>
+
+          <div className="bg-[#FAF7F2] px-3 py-1.5 rounded-xl border border-stone-200">
+            <span className="text-[10px] font-bold text-stone-500 block">2-Day Courier (₹)</span>
+            <input
+              type="number"
+              min={0}
+              value={deliveryRule.standardCourierFeeInr}
+              onChange={(e) =>
+                setDeliveryRule((prev) => ({
+                  ...prev,
+                  standardCourierFeeInr: Math.max(0, Number(e.target.value) || 0),
+                }))
+              }
+              className="w-full text-xs font-bold text-[#6D1835] bg-transparent focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Row 3: Editable Outside-5km Distance Slabs + Live Fee Preview Tester */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1">
+          <div className="lg:col-span-7 space-y-2">
+            <span className="text-[11px] font-bold text-stone-600 uppercase">
+              Outside {deliveryRule.freeRadiusKm} km Delivery Slabs (Customer Pays at Checkout)
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {deliveryRule.distanceSlabs.map((slab, idx) => (
+                <div key={idx} className="p-2.5 rounded-xl bg-[#FAF7F2] border border-stone-200 space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-stone-500 font-bold">
+                    <span>Up to km</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={slab.maxKm}
+                      onChange={(e) => {
+                        const val = Math.max(1, Number(e.target.value) || 1);
+                        setDeliveryRule((prev) => ({
+                          ...prev,
+                          distanceSlabs: prev.distanceSlabs.map((s, i) =>
+                            i === idx ? { ...s, maxKm: val } : s
+                          ),
+                        }));
+                      }}
+                      className="w-10 text-right bg-white px-1 rounded border border-stone-300 text-[#242124]"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-stone-600">₹</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={slab.feeInr}
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        setDeliveryRule((prev) => ({
+                          ...prev,
+                          distanceSlabs: prev.distanceSlabs.map((s, i) =>
+                            i === idx ? { ...s, feeInr: val } : s
+                          ),
+                        }));
+                      }}
+                      className="w-16 text-right bg-white px-1.5 py-0.5 rounded border border-stone-300 text-[#6D1835]"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-2">
+            <span className="text-[11px] font-bold text-[#242124] uppercase">
+              Preview Distance &amp; Delivery Fee
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                placeholder="Customer Area"
+                value={testAddress}
+                onChange={(e) => setTestAddress(e.target.value)}
+                className="flex-1 min-w-[110px] text-xs px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white"
+              />
+              <input
+                type="text"
+                maxLength={6}
+                placeholder="PIN"
+                value={testPin}
+                onChange={(e) => setTestPin(e.target.value)}
+                className="w-20 text-xs px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white font-mono"
+              />
+              <input
+                type="number"
+                placeholder="Cart ₹"
+                value={testSubtotal}
+                onChange={(e) => setTestSubtotal(e.target.value)}
+                className="w-20 text-xs px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white"
+              />
+              <button
+                type="button"
+                onClick={handleTestDistanceQuote}
+                disabled={isTestingQuote}
+                className="px-3 py-1.5 rounded-lg bg-[#242124] text-white text-xs font-bold cursor-pointer"
+              >
+                {isTestingQuote ? "..." : "Test"}
+              </button>
+            </div>
+            {testQuoteResult && (
+              <div className="text-[11px] text-stone-700 bg-white p-2.5 rounded-xl border border-stone-200 flex items-center justify-between">
+                <span>
+                  <strong>{testQuoteResult.distanceKm} km</strong> ({testQuoteResult.withinFreeRadius ? "Inside Free Zone" : "Outside 5 km"})
+                </span>
+                <span className="font-bold text-[#6D1835]">
+                  Customer Pays: {testQuoteResult.fareInr === 0 ? "FREE" : formatPrice(testQuoteResult.fareInr)}
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -886,6 +1216,41 @@ export default function AdminOrdersPage() {
                   </div>
                 </div>
               )}
+
+              {/* Admin Per-Order Delivery Charge Display / Override */}
+              <div className="bg-white rounded-xl border border-emerald-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <span className="font-bold text-[#242124]">Custom Delivery Surcharge (₹):</span>
+                  <span className="text-[11px] text-stone-500 block">
+                    Adjust delivery amount shown to customer &amp; notify via WhatsApp
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder={String(selectedOrder.shipping_fee ?? 0)}
+                    value={overrideDeliveryFee}
+                    onChange={(e) => setOverrideDeliveryFee(e.target.value)}
+                    className="w-20 px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-bold text-[#6D1835]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleApplyDeliveryOverride(selectedOrder, false)}
+                    className="px-3 py-1.5 rounded-lg bg-stone-800 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Update Fee
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSendingWa}
+                    onClick={() => handleApplyDeliveryOverride(selectedOrder, true)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Update &amp; WhatsApp
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Status & Courier Update Section */}

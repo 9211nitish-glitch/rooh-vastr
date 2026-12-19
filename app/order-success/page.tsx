@@ -19,6 +19,9 @@ interface StoredOrder {
   customer_email?: string;
   customer_phone?: string;
   shipping_address: string;
+  distance_km?: number;
+  delivery_mode?: string;
+  shipping_fee?: number;
   items: Array<{
     name: string;
     quantity: number;
@@ -28,6 +31,7 @@ interface StoredOrder {
     item_total: number;
   }>;
   grand_total: number;
+  order_notes?: string;
   payment_method: string;
   payment_status: string;
   payment_transaction_id?: string;
@@ -45,19 +49,67 @@ function OrderSuccessContent() {
     gateway === "phonepe" ? "VERIFYING" : "NONE"
   );
   const [transactionId, setTransactionId] = useState<string | null>(null);
+  const [waStatus, setWaStatus] = useState<{
+    sent: boolean;
+    adminNotified: boolean;
+    customerNotified: boolean;
+    adminChatUrl: string;
+  }>({
+    sent: false,
+    adminNotified: false,
+    customerNotified: false,
+    adminChatUrl: `https://wa.me/919654861504?text=${encodeURIComponent(
+      `Hi Rooh Vastr Studio! I just placed order ${orderId}.`
+    )}`,
+  });
 
   useEffect(() => {
     let cancelled = false;
 
+    const triggerWhatsAppAlerts = async (ord: StoredOrder, paymentStatusOverride?: string) => {
+      try {
+        const res = await fetch("/api/orders/notify-whatsapp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: ord.id,
+            customerName: ord.customer_name,
+            customerPhone: ord.customer_phone,
+            shippingAddress: ord.shipping_address,
+            distanceKm: ord.distance_km || 0,
+            deliveryMode: ord.delivery_mode || "standard_courier",
+            deliveryFee: ord.shipping_fee || 0,
+            items: ord.items,
+            grandTotal: ord.grand_total,
+            paymentMethod: ord.payment_method,
+            paymentStatus: paymentStatusOverride || ord.payment_status,
+            orderNotes: ord.order_notes || "",
+          }),
+        });
+        const data = await res.json();
+        if (!cancelled && res.ok && data.success) {
+          setWaStatus({
+            sent: true,
+            adminNotified: Boolean(data.adminNotified),
+            customerNotified: Boolean(data.customerNotified),
+            adminChatUrl: data.adminChatUrl || waStatus.adminChatUrl,
+          });
+        }
+      } catch {
+        // Keep manual direct chat link fallback ready
+      }
+    };
+
     const loadAndVerify = async () => {
       let currentOrders: StoredOrder[] = [];
+      let foundOrder: StoredOrder | null = null;
       try {
         currentOrders = JSON.parse(localStorage.getItem("rooh_orders") || "[]");
-        const found = currentOrders.find((o: StoredOrder) => o.id === orderId);
-        if (found && !cancelled) {
-          setOrder(found);
-          if (found.payment_transaction_id) {
-            setTransactionId(found.payment_transaction_id);
+        foundOrder = currentOrders.find((o: StoredOrder) => o.id === orderId) || null;
+        if (foundOrder && !cancelled) {
+          setOrder(foundOrder);
+          if (foundOrder.payment_transaction_id) {
+            setTransactionId(foundOrder.payment_transaction_id);
           }
         }
       } catch (e) {
@@ -92,8 +144,11 @@ function OrderSuccessContent() {
               } catch {
                 // ignore storage write error
               }
-              const updatedFound = updated.find((o) => o.id === orderId);
-              if (updatedFound) setOrder(updatedFound);
+              const updatedFound = updated.find((o) => o.id === orderId) || foundOrder;
+              if (updatedFound) {
+                setOrder(updatedFound);
+                void triggerWhatsAppAlerts(updatedFound, "paid");
+              }
             } else if (verifiedState === "FAILED") {
               setGatewayState("FAILED");
               const updated = currentOrders.map((o) =>
@@ -111,6 +166,8 @@ function OrderSuccessContent() {
         } catch {
           if (!cancelled) setGatewayState("FAILED");
         }
+      } else if (foundOrder) {
+        void triggerWhatsAppAlerts(foundOrder);
       }
     };
 
@@ -121,7 +178,7 @@ function OrderSuccessContent() {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [orderId, gateway, clearCart]);
+  }, [orderId, gateway, clearCart, waStatus.adminChatUrl]);
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] py-12 md:py-20">
@@ -239,6 +296,36 @@ function OrderSuccessContent() {
           </div>
         )}
 
+        {/* WhatsApp Bot Notification Status & Direct Admin Chat */}
+        {gatewayState !== "FAILED" && (
+          <div className="bg-emerald-50/80 border border-emerald-200 rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                <MessageCircle className="w-4 h-4 text-emerald-700" />
+                <span>
+                  {waStatus.adminNotified || waStatus.customerNotified
+                    ? "Order Details Sent Automatically on WhatsApp!"
+                    : "Direct Studio Admin WhatsApp Connected"}
+                </span>
+              </div>
+              <p className="text-[11px] text-emerald-800/90">
+                {waStatus.customerNotified && waStatus.adminNotified
+                  ? "Bot ne aapke WhatsApp aur Studio Admin dono ko complete order details bhej di hain. Aap neeche click karke seedhe Admin se chat bhi kar sakte hain."
+                  : "Kisi bhi customization ya instant delivery update ke liye neeche click karke seedhe Studio Admin ke WhatsApp par chat karein."}
+              </p>
+            </div>
+            <a
+              href={waStatus.adminChatUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-2 shrink-0"
+            >
+              <MessageCircle className="w-4 h-4 fill-white" />
+              <span>Chat Directly with Admin</span>
+            </a>
+          </div>
+        )}
+
         {/* Action Buttons */}
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Link
@@ -250,15 +337,13 @@ function OrderSuccessContent() {
           </Link>
 
           <a
-            href={`https://wa.me/919654861504?text=${encodeURIComponent(
-              `Hi Rooh Vastr Team! I just placed order ${orderId}. Please keep me updated with tracking details.`
-            )}`}
+            href={waStatus.adminChatUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="py-3.5 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2"
           >
             <MessageCircle className="w-4 h-4 fill-white" />
-            <span>Receive WhatsApp Updates</span>
+            <span>Open Admin WhatsApp Chat</span>
           </a>
 
           <Link
