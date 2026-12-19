@@ -152,20 +152,36 @@ export default function CheckoutPage() {
     };
   }, [pincode, addressLine, city, stateName, subtotal, customerCoords]);
 
-  // Dynamic Delivery Fee from 5 km OSRM Distance Engine + Dual Choice
+  // Hybrid Dropship Fulfillment Guardrails
+  const hasDropshipItems = items.some((i) => i.product.product_type === "dropship");
+  const requiresPrepaid = items.some(
+    (i) => i.product.product_type === "dropship" && i.product.dropship_prepaid_only !== false
+  );
+  const dropshipEtaWindow =
+    items.find((i) => i.product.product_type === "dropship")?.product.dropship_dispatch_days ||
+    "3–5 Business Days";
+
+  // Dynamic Delivery Fee from 5 km OSRM Distance Engine + Dual Choice (Bypassed to Standard Dispatch for Dropship)
   const fallbackShippingFee =
     subtotal >= deliveryRule.standardCourierFreeAboveInr || subtotal === 0
       ? 0
       : deliveryRule.standardCourierFeeInr;
-  const hasDualStandardOption = Boolean(deliveryQuote?.standardFallbackOption);
+  const hasDualStandardOption = !hasDropshipItems && Boolean(deliveryQuote?.standardFallbackOption);
   const effectiveDeliveryOption =
-    hasDualStandardOption && selectedDeliveryOption === "standard" ? "standard" : "porter";
-  const shippingFee = deliveryQuote
+    hasDropshipItems
+      ? "standard"
+      : hasDualStandardOption && selectedDeliveryOption === "standard"
+      ? "standard"
+      : "porter";
+  const shippingFee = hasDropshipItems
+    ? fallbackShippingFee
+    : deliveryQuote
     ? effectiveDeliveryOption === "standard" && deliveryQuote.standardFallbackOption
       ? deliveryQuote.standardFallbackOption.fareInr
       : deliveryQuote.fareInr
     : fallbackShippingFee;
   const grandTotal = subtotal + shippingFee;
+  const activePaymentMethod = requiresPrepaid ? "phonepe" : paymentMethod;
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -194,31 +210,64 @@ export default function CheckoutPage() {
         color: i.selected_color,
         price: i.unit_price,
         item_total: i.item_total,
+        product_type: i.product.product_type,
+        supplier_name: i.product.supplier_name,
+        supplier_whatsapp: i.product.supplier_whatsapp,
+        supplier_sku: i.product.supplier_sku,
+        supplier_cost: i.product.supplier_cost,
       })),
+      is_dropship_order: hasDropshipItems,
+      supplier_cost_total: items.reduce(
+        (sum, i) =>
+          sum +
+          (i.product.product_type === "dropship" && typeof i.product.supplier_cost === "number"
+            ? i.product.supplier_cost * i.quantity
+            : 0),
+        0
+      ),
+      estimated_profit: hasDropshipItems
+        ? Math.max(
+            0,
+            subtotal -
+              items.reduce(
+                (sum, i) =>
+                  sum +
+                  (i.product.product_type === "dropship" &&
+                  typeof i.product.supplier_cost === "number"
+                    ? i.product.supplier_cost * i.quantity
+                    : 0),
+                0
+              )
+          )
+        : undefined,
       raw_subtotal: rawSubtotal,
       bundle_discount: bundleDiscount,
       bundle_label: bundleLabel,
       subtotal,
       shipping_fee: shippingFee,
-      actual_porter_fare: deliveryQuote?.fareInr ?? shippingFee,
+      actual_porter_fare: hasDropshipItems ? shippingFee : deliveryQuote?.fareInr ?? shippingFee,
       store_absorbed_shipping:
-        deliveryQuote?.withinFreeRadius && shippingFee === 0
+        !hasDropshipItems && deliveryQuote?.withinFreeRadius && shippingFee === 0
           ? deliveryRule.under5KmUnder500FeeInr
           : 0,
-      distance_km: deliveryQuote?.distanceKm ?? 0,
-      within_free_radius: deliveryQuote?.withinFreeRadius ?? false,
+      distance_km: hasDropshipItems ? 0 : deliveryQuote?.distanceKm ?? 0,
+      within_free_radius: !hasDropshipItems && Boolean(deliveryQuote?.withinFreeRadius),
       delivery_mode:
-        effectiveDeliveryOption === "standard"
+        hasDropshipItems
+          ? "dropship_partner"
+          : effectiveDeliveryOption === "standard"
           ? "standard_courier"
           : deliveryQuote?.deliveryMode || "standard_courier",
       courier_name:
-        effectiveDeliveryOption === "standard" && deliveryQuote?.standardFallbackOption
+        hasDropshipItems
+          ? "Partner Dropship Express"
+          : effectiveDeliveryOption === "standard" && deliveryQuote?.standardFallbackOption
           ? deliveryQuote.standardFallbackOption.carrierName
           : deliveryQuote?.carrierName || "Pan-India Express Air",
-      porter_quote: deliveryQuote || null,
+      porter_quote: hasDropshipItems ? null : deliveryQuote || null,
       grand_total: grandTotal,
-      payment_method: paymentMethod,
-      payment_status: paymentMethod === "phonepe" ? "pending_verification" : "pending_cod",
+      payment_method: activePaymentMethod,
+      payment_status: activePaymentMethod === "phonepe" ? "pending_verification" : "pending_cod",
       status: "confirmed",
       order_notes: orderNotes,
       placed_at: new Date().toISOString(),
@@ -233,7 +282,7 @@ export default function CheckoutPage() {
       console.error(err);
     }
 
-    if (paymentMethod === "phonepe") {
+    if (activePaymentMethod === "phonepe") {
       try {
         const redirectUrl = `${window.location.origin}/order-success?orderId=${generatedOrderId}&gateway=phonepe`;
         const res = await fetch("/api/payments/phonepe/create", {
@@ -469,7 +518,24 @@ export default function CheckoutPage() {
                   />
                 </div>
 
-                {/* Exact 5 km Road-Distance & GPS Check Bar */}
+                {/* Dropship Partner Notice OR Exact 5 km Road-Distance & GPS Check Bar */}
+                {hasDropshipItems ? (
+                  <div className="rounded-2xl p-4 border border-indigo-200 bg-indigo-50/70 text-xs space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 font-bold text-indigo-950">
+                      <span className="flex items-center gap-1.5">
+                        <Truck className="w-4 h-4 text-indigo-700" />
+                        Partner Dropship Dispatch (Pan-India)
+                      </span>
+                      <span className="text-emerald-800">
+                        {shippingFee === 0 ? "FREE" : formatPrice(shippingFee)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-indigo-800">
+                      Your bag contains a partner-fulfilled dropship item. Estimated delivery: <strong>{dropshipEtaWindow}</strong> (Free shipping above ₹{deliveryRule.standardCourierFreeAboveInr}).
+                    </p>
+                  </div>
+                ) : (
+                  <>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <button
                     type="button"
@@ -592,6 +658,8 @@ export default function CheckoutPage() {
                     ) : null}
                   </div>
                 )}
+                  </>
+                )}
               </div>
             </div>
 
@@ -617,7 +685,7 @@ export default function CheckoutPage() {
                   <input
                     type="radio"
                     name="payment"
-                    checked={paymentMethod === "phonepe"}
+                    checked={activePaymentMethod === "phonepe"}
                     onChange={() => setPaymentMethod("phonepe")}
                     className="mt-1 accent-[#5F259F]"
                   />
@@ -644,26 +712,40 @@ export default function CheckoutPage() {
 
                 {/* Cash on Delivery */}
                 <label
-                  onClick={() => setPaymentMethod("cod")}
-                  className={`flex items-start gap-3.5 p-4 rounded-2xl border-2 cursor-pointer transition-all ${
-                    paymentMethod === "cod"
-                      ? "border-[#6D1835] bg-[#6D1835]/5 ring-1 ring-[#6D1835]"
-                      : "border-stone-200 hover:border-stone-300"
+                  onClick={() => {
+                    if (!requiresPrepaid) setPaymentMethod("cod");
+                  }}
+                  className={`flex items-start gap-3.5 p-4 rounded-2xl border-2 transition-all ${
+                    requiresPrepaid
+                      ? "border-stone-200 bg-stone-50 opacity-60 cursor-not-allowed"
+                      : activePaymentMethod === "cod"
+                      ? "border-[#6D1835] bg-[#6D1835]/5 ring-1 ring-[#6D1835] cursor-pointer"
+                      : "border-stone-200 hover:border-stone-300 cursor-pointer"
                   }`}
                 >
                   <input
                     type="radio"
                     name="payment"
-                    checked={paymentMethod === "cod"}
-                    onChange={() => setPaymentMethod("cod")}
+                    disabled={requiresPrepaid}
+                    checked={activePaymentMethod === "cod"}
+                    onChange={() => {
+                      if (!requiresPrepaid) setPaymentMethod("cod");
+                    }}
                     className="mt-1 accent-[#6D1835]"
                   />
                   <div className="flex-1 space-y-1">
                     <span className="text-xs font-bold text-[#242124] flex items-center gap-1.5">
                       <Banknote className="w-4 h-4 text-[#6D1835]" /> Cash on Delivery (COD)
+                      {requiresPrepaid && (
+                        <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                          Prepaid Required
+                        </span>
+                      )}
                     </span>
                     <p className="text-[11px] text-stone-500">
-                      Pay with cash when the package arrives at your doorstep. Verified via SMS.
+                      {requiresPrepaid
+                        ? "COD is disabled for partner dropship items to ensure guaranteed direct fulfillment."
+                        : "Pay with cash when the package arrives at your doorstep. Verified via SMS."}
                     </p>
                   </div>
                 </label>

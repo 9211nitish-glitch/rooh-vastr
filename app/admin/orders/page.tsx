@@ -34,6 +34,11 @@ interface OrderItem {
   color?: string;
   price: number;
   item_total?: number;
+  product_type?: string;
+  supplier_name?: string;
+  supplier_whatsapp?: string;
+  supplier_sku?: string;
+  supplier_cost?: number;
 }
 
 interface Order {
@@ -47,6 +52,9 @@ interface Order {
   shipping_fee?: number;
   actual_porter_fare?: number;
   store_absorbed_shipping?: number;
+  is_dropship_order?: boolean;
+  supplier_cost_total?: number;
+  estimated_profit?: number;
   grand_total: number;
   payment_method: "phonepe" | "razorpay" | "cod";
   payment_status: "paid" | "pending_cod" | "pending_verification" | "refunded" | "failed";
@@ -487,6 +495,44 @@ export default function AdminOrdersPage() {
         `https://wa.me/${order.customer_phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(msg)}`,
         "_blank"
       );
+    } finally {
+      setIsSendingWa(false);
+    }
+  };
+
+  const handleDispatchDropshipVendor = async (order: Order) => {
+    const dropshipItems = (order.items || []).filter(
+      (i) => i.product_type === "dropship" || Boolean(i.supplier_whatsapp)
+    );
+    if (dropshipItems.length === 0) {
+      notifyFeedback("No dropship supplier items found in this order.");
+      return;
+    }
+
+    setIsSendingWa(true);
+    try {
+      const res = await fetch("/api/fulfillment/dropship", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: order.id,
+          customerName: order.customer_name,
+          customerPhone: order.customer_phone,
+          shippingAddress: order.shipping_address,
+          orderNotes: order.order_notes || "",
+          items: dropshipItems,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        notifyFeedback(
+          `Blind dispatch slip sent to ${data.whatsappVendorsSent || 0} supplier(s)!`
+        );
+      } else {
+        notifyFeedback(data.error || "Failed to send vendor dispatch slip.");
+      }
+    } catch {
+      notifyFeedback("Network error sending vendor dispatch slip.");
     } finally {
       setIsSendingWa(false);
     }
@@ -1251,6 +1297,36 @@ export default function AdminOrdersPage() {
                   </button>
                 </div>
               </div>
+
+              {/* Dropship Partner Profit & Blind Dispatch Bar */}
+              {(selectedOrder.is_dropship_order ||
+                selectedOrder.items?.some(
+                  (it) => it.product_type === "dropship" || Boolean(it.supplier_whatsapp)
+                )) && (
+                <div className="bg-indigo-50/80 rounded-xl border border-indigo-200 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-indigo-950">
+                      Dropship Partner Fulfillment &amp; Profit
+                    </div>
+                    <div className="text-[11px] text-indigo-800">
+                      Supplier Cost:{" "}
+                      <strong>{formatPrice(selectedOrder.supplier_cost_total || 0)}</strong> • Est.
+                      Profit:{" "}
+                      <strong className="text-emerald-700">
+                        {formatPrice(selectedOrder.estimated_profit || 0)}
+                      </strong>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSendingWa}
+                    onClick={() => handleDispatchDropshipVendor(selectedOrder)}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    {isSendingWa ? "Sending..." : "Send Blind Slip to Vendor WhatsApp"}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Status & Courier Update Section */}

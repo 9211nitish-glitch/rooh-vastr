@@ -29,6 +29,11 @@ interface StoredOrder {
     color?: string;
     price: number;
     item_total: number;
+    product_type?: string;
+    supplier_name?: string;
+    supplier_whatsapp?: string;
+    supplier_sku?: string;
+    supplier_cost?: number;
   }>;
   grand_total: number;
   order_notes?: string;
@@ -53,11 +58,13 @@ function OrderSuccessContent() {
     sent: boolean;
     adminNotified: boolean;
     customerNotified: boolean;
+    vendorNotifiedCount: number;
     adminChatUrl: string;
   }>({
     sent: false,
     adminNotified: false,
     customerNotified: false,
+    vendorNotifiedCount: 0,
     adminChatUrl: `https://wa.me/919654861504?text=${encodeURIComponent(
       `Hi Rooh Vastr Studio! I just placed order ${orderId}.`
     )}`,
@@ -92,6 +99,7 @@ function OrderSuccessContent() {
             sent: true,
             adminNotified: Boolean(data.adminNotified),
             customerNotified: Boolean(data.customerNotified),
+            vendorNotifiedCount: Number(data.vendorNotifiedCount || 0),
             adminChatUrl: data.adminChatUrl || waStatus.adminChatUrl,
           });
         }

@@ -877,10 +877,25 @@ export default function ProductDetailClient({
               <div className="flex items-start gap-2.5">
                 <Truck className="w-4 h-4 text-[#5B132B] shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-bold text-gray-800">Delivery Information</span>
+                  <span className="font-bold text-gray-800 flex items-center gap-1.5">
+                    <span>Delivery Information</span>
+                    {product.product_type === "dropship" && (
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[9px] font-bold">
+                        Verified Partner Dispatch
+                      </span>
+                    )}
+                  </span>
                   <div className="text-[11px] text-gray-500 mt-0.5">
-                    {isDelhiNcrPincode(pincode)
-                      ? "Same-Day Porter Hyperlocal NCR eligible • Exact fare calculated at checkout"
+                    {product.product_type === "dropship"
+                      ? `Shipped directly by verified partner (${
+                          product.dropship_dispatch_days || "3–5 Business Days"
+                        })${
+                          product.dropship_prepaid_only
+                            ? " • Prepaid Online Only"
+                            : " • Pan-India Delivery"
+                        }`
+                      : isDelhiNcrPincode(pincode)
+                      ? "Same-Day Porter Hyperlocal NCR eligible • Exact 5 km distance checked at checkout"
                       : "Estimated delivery: 3-5 business days • Free delivery on orders above ₹999"}
                   </div>
                 </div>

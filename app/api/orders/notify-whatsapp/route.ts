@@ -9,6 +9,11 @@ interface OrderItemInput {
   color?: string;
   price?: number;
   item_total?: number;
+  product_type?: string;
+  supplier_name?: string;
+  supplier_whatsapp?: string;
+  supplier_sku?: string;
+  supplier_cost?: number;
 }
 
 const globalForNotified = globalThis as typeof globalThis & {
@@ -100,8 +105,22 @@ export async function POST(req: NextRequest) {
             deliveryMode === "porter_hyperlocal" ? "Porter Express" : "Standard Courier"
           }${distanceKm > 0 ? ` • ${distanceKm} km` : ""})`;
 
+    const supplierCostTotal = items.reduce(
+      (sum, it) =>
+        sum +
+        (it.product_type === "dropship" && typeof it.supplier_cost === "number"
+          ? it.supplier_cost * Math.max(1, it.quantity || 1)
+          : 0),
+      0
+    );
+    const hasDropship = items.some((it) => it.product_type === "dropship");
+    const estimatedProfit =
+      hasDropship && supplierCostTotal > 0
+        ? Math.max(0, grandTotal - deliveryFee - supplierCostTotal)
+        : null;
+
     const adminMessage = [
-      `🛍️ *NEW ROOH VASTR ORDER!*`,
+      `🛍️ *NEW ROOH VASTR ORDER!*${hasDropship ? " *(HYBRID/DROPSHIP)*" : ""}`,
       `Order ID: *${orderId}*`,
       `Customer: *${customerName}* (+91 ${customerPhone})`,
       `Chat Customer: https://wa.me/91${customerPhone}`,
@@ -112,6 +131,9 @@ export async function POST(req: NextRequest) {
       bundleDiscount > 0 ? `Bundle Savings: -₹${bundleDiscount}` : null,
       `Delivery: ${deliverySummary}`,
       `Total Payable: *₹${grandTotal}*`,
+      estimatedProfit !== null
+        ? `Supplier Cost: ₹${supplierCostTotal} • Est. Profit: *₹${estimatedProfit}*`
+        : null,
       `Payment: ${paymentMethod} (${paymentStatus})`,
       `Address: ${shippingAddress}`,
       orderNotes ? `Note: _${orderNotes}_` : null,
@@ -137,6 +159,7 @@ export async function POST(req: NextRequest) {
     const workerConfig = resolveWorkerConfig(req);
     let adminNotified = false;
     let customerNotified = false;
+    let vendorNotifiedCount = 0;
     let workerOnline = false;
 
     if (workerConfig.isConfigured) {
@@ -164,9 +187,62 @@ export async function POST(req: NextRequest) {
       adminNotified = adminRes.ok;
       customerNotified = custRes.ok;
       workerOnline = adminRes.workerOnline || custRes.workerOnline;
+
+      // Blind-shipping WhatsApp dispatch slips for Dropship Vendors
+      const vendorMap = new Map<string, OrderItemInput[]>();
+      for (const it of items) {
+        if (it.product_type === "dropship" && it.supplier_whatsapp) {
+          const vendorPhone = normalizeTenDigitPhone(it.supplier_whatsapp);
+          if (vendorPhone.length === 10) {
+            const list = vendorMap.get(vendorPhone) || [];
+            list.push(it);
+            vendorMap.set(vendorPhone, list);
+          }
+        }
+      }
+
+      for (const [vendorPhone, vItems] of vendorMap.entries()) {
+        const vLines = vItems
+          .map(
+            (vi, idx) =>
+              `${idx + 1}. *${vi.name}*${vi.supplier_sku ? ` (SKU: ${vi.supplier_sku})` : ""} x${vi.quantity}${
+                vi.size ? ` • Size: ${vi.size}` : ""
+              }${vi.color ? ` • Color: ${vi.color}` : ""}`
+          )
+          .join("\n");
+
+        const vendorMessage = [
+          `📦 *ROOH VASTR — BLIND DROPSHIP ORDER*`,
+          `Order Ref: *${orderId}*`,
+          `_(Ship under ROOH VASTR label — do not include selling price invoice)_`,
+          ``,
+          `*Items:*`,
+          vLines,
+          ``,
+          `*Customer Delivery Address:*`,
+          `${customerName} (+91 ${customerPhone})`,
+          `${shippingAddress}`,
+          orderNotes ? `Note: _${orderNotes}_` : null,
+          ``,
+          `Please reply with Tracking ID once shipped.`,
+        ]
+          .filter((l) => l !== null)
+          .join("\n");
+
+        const vRes = await callWhatsAppWorker(workerConfig, "/send", {
+          method: "POST",
+          body: JSON.stringify({
+            phone: vendorPhone,
+            message: vendorMessage,
+            defaultCountryCode: "91",
+            simulateTyping: false,
+          }),
+        });
+        if (vRes.ok) vendorNotifiedCount += 1;
+      }
     }
 
-    if (adminNotified || customerNotified) {
+    if (adminNotified || customerNotified || vendorNotifiedCount > 0) {
       notifiedSet.add(orderId.toUpperCase());
     }
 
@@ -175,6 +251,7 @@ export async function POST(req: NextRequest) {
       workerOnline,
       adminNotified,
       customerNotified,
+      vendorNotifiedCount,
       adminWhatsappNumber: adminNumber,
       adminChatUrl,
     });

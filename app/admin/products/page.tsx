@@ -105,13 +105,22 @@ export default function AdminProductsPage() {
   const [newName, setNewName] = useState("");
   const [newPrice, setNewPrice] = useState("");
   const [newCategory, setNewCategory] = useState("T-Shirts");
-  const [newType, setNewType] = useState<"ready_made" | "custom_printing">("custom_printing");
+  const [newType, setNewType] = useState<"ready_made" | "custom_printing" | "dropship">("custom_printing");
   const [newMaterial, setNewMaterial] = useState("100% Bio-Washed Combed Cotton");
   const [newImage, setNewImage] = useState("");
   const [extraImages, setExtraImages] = useState<string[]>([]);
   const [pendingAngleUrl, setPendingAngleUrl] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newStock, setNewStock] = useState("50");
+
+  // Dropship Supplier & Margin State
+  const [dropshipProvider, setDropshipProvider] = useState<"whatsapp_vendor" | "qikink" | "printrove" | "custom_api">("whatsapp_vendor");
+  const [supplierName, setSupplierName] = useState("");
+  const [supplierWhatsapp, setSupplierWhatsapp] = useState("");
+  const [supplierSku, setSupplierSku] = useState("");
+  const [supplierCost, setSupplierCost] = useState("");
+  const [dropshipDispatchDays, setDropshipDispatchDays] = useState("3–5 Business Days");
+  const [dropshipPrepaidOnly, setDropshipPrepaidOnly] = useState(true);
 
   // AI SEO & GEO State
   const [seoTitle, setSeoTitle] = useState("");
@@ -183,6 +192,13 @@ export default function AdminProductsPage() {
     setPendingAngleUrl("");
     setNewDescription("Premium customized design with high-definition digital printing and bespoke text detailing.");
     setNewStock("50");
+    setDropshipProvider("whatsapp_vendor");
+    setSupplierName("");
+    setSupplierWhatsapp("");
+    setSupplierSku("");
+    setSupplierCost("");
+    setDropshipDispatchDays("3–5 Business Days");
+    setDropshipPrepaidOnly(true);
     setSeoTitle("");
     setSeoDescription("");
     setSeoKeywordsText("");
@@ -212,7 +228,20 @@ export default function AdminProductsPage() {
     setNewName(p.name);
     setNewPrice(String(p.selling_price || p.regular_price || 0));
     setNewCategory(p.category_name || "T-Shirts");
-    setNewType((p.product_type as "ready_made" | "custom_printing") || "custom_printing");
+    setNewType(
+      p.product_type === "dropship"
+        ? "dropship"
+        : p.product_type === "ready_made"
+        ? "ready_made"
+        : "custom_printing"
+    );
+    setDropshipProvider(p.dropship_provider || "whatsapp_vendor");
+    setSupplierName(p.supplier_name || "");
+    setSupplierWhatsapp(p.supplier_whatsapp || "");
+    setSupplierSku(p.supplier_sku || "");
+    setSupplierCost(p.supplier_cost ? String(p.supplier_cost) : "");
+    setDropshipDispatchDays(p.dropship_dispatch_days || "3–5 Business Days");
+    setDropshipPrepaidOnly(p.dropship_prepaid_only !== false);
     setNewMaterial(p.material || "High Quality Fabric / Composite");
     const primaryUrl =
       p.primary_image ||
@@ -374,10 +403,26 @@ export default function AdminProductsPage() {
           selling_price: Number(newPrice),
           regular_price: Number(newPrice),
           product_type: newType,
+          is_customizable: newType === "custom_printing",
+          allow_customization: newType === "custom_printing",
           material: newMaterial,
           description: newDescription,
           short_description: newDescription.slice(0, 120),
           stock_quantity: Number(newStock) || 50,
+          dropship_provider: newType === "dropship" ? dropshipProvider : undefined,
+          supplier_name: newType === "dropship" ? supplierName.trim() || undefined : undefined,
+          supplier_whatsapp:
+            newType === "dropship"
+              ? supplierWhatsapp.replace(/[^\d]/g, "").slice(-10) || undefined
+              : undefined,
+          supplier_sku: newType === "dropship" ? supplierSku.trim() || undefined : undefined,
+          supplier_cost:
+            newType === "dropship" && Number(supplierCost) > 0
+              ? Number(supplierCost)
+              : undefined,
+          dropship_dispatch_days:
+            newType === "dropship" ? dropshipDispatchDays.trim() || "3–5 Business Days" : undefined,
+          dropship_prepaid_only: newType === "dropship" ? dropshipPrepaidOnly : undefined,
           seo_title: seoTitle.trim() || undefined,
           seo_description: seoDescription.trim() || undefined,
           seo_keywords: parsedKeywords.length > 0 ? parsedKeywords : undefined,
@@ -430,6 +475,20 @@ export default function AdminProductsPage() {
       allow_customization: newType === "custom_printing",
       material: newMaterial,
       stock_quantity: Number(newStock) || 50,
+      dropship_provider: newType === "dropship" ? dropshipProvider : undefined,
+      supplier_name: newType === "dropship" ? supplierName.trim() || undefined : undefined,
+      supplier_whatsapp:
+        newType === "dropship"
+          ? supplierWhatsapp.replace(/[^\d]/g, "").slice(-10) || undefined
+          : undefined,
+      supplier_sku: newType === "dropship" ? supplierSku.trim() || undefined : undefined,
+      supplier_cost:
+        newType === "dropship" && Number(supplierCost) > 0
+          ? Number(supplierCost)
+          : undefined,
+      dropship_dispatch_days:
+        newType === "dropship" ? dropshipDispatchDays.trim() || "3–5 Business Days" : undefined,
+      dropship_prepaid_only: newType === "dropship" ? dropshipPrepaidOnly : undefined,
       is_active: true,
       is_featured: true,
       is_bestseller: false,
@@ -618,7 +677,18 @@ export default function AdminProductsPage() {
 
                       {/* Type Badge */}
                       <td className="py-4 px-4">
-                        {p.is_customizable ? (
+                        {p.product_type === "dropship" ? (
+                          <div className="space-y-1">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1 w-fit">
+                              Dropship Partner
+                            </span>
+                            {typeof p.supplier_cost === "number" && p.supplier_cost > 0 && (
+                              <span className="text-[10px] font-bold text-emerald-700 block">
+                                Margin: {formatPrice((p.selling_price || p.regular_price) - p.supplier_cost)}
+                              </span>
+                            )}
+                          </div>
+                        ) : p.is_customizable ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#6D1835]/10 text-[#6D1835] border border-[#6D1835]/20 flex items-center gap-1 w-fit">
                             <Sparkles className="w-2.5 h-2.5" /> Bespoke POD
                           </span>
@@ -816,11 +886,16 @@ export default function AdminProductsPage() {
                   </label>
                   <select
                     value={newType}
-                    onChange={(e) => setNewType(e.target.value as "ready_made" | "custom_printing")}
+                    onChange={(e) =>
+                      setNewType(
+                        e.target.value as "ready_made" | "custom_printing" | "dropship"
+                      )
+                    }
                     className="w-full px-3 py-2.5 bg-[#FAF7F2] border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
                   >
                     <option value="custom_printing">Bespoke Custom POD (Photo/Text Proof)</option>
-                    <option value="ready_made">Ready-to-Wear (Standard Direct Purchase)</option>
+                    <option value="ready_made">Ready-to-Wear (In-House Stock)</option>
+                    <option value="dropship">Dropship Vendor / External POD Partner</option>
                   </select>
                 </div>
 
@@ -837,6 +912,138 @@ export default function AdminProductsPage() {
                   />
                 </div>
               </div>
+
+              {/* Dropship Supplier & Profit Margin Panel */}
+              {newType === "dropship" && (
+                <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-indigo-950">
+                        Dropship Supplier &amp; Margin Setup (Blind Shipping)
+                      </div>
+                      <p className="text-[11px] text-indigo-800/80">
+                        Customer checkout ke baad vendor WhatsApp par blind dispatch slip (bina aapka selling price) automatically chali jayegi.
+                      </p>
+                    </div>
+                    {Number(newPrice) > 0 && Number(supplierCost) > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
+                        Profit: ₹{Math.round(Number(newPrice) - Number(supplierCost))} (
+                        {Math.round(
+                          ((Number(newPrice) - Number(supplierCost)) / Number(newPrice)) * 100
+                        )}
+                        %)
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                        Fulfillment Partner Mode
+                      </label>
+                      <select
+                        value={dropshipProvider}
+                        onChange={(e) =>
+                          setDropshipProvider(
+                            e.target.value as
+                              | "whatsapp_vendor"
+                              | "qikink"
+                              | "printrove"
+                              | "custom_api"
+                          )
+                        }
+                        className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs"
+                      >
+                        <option value="whatsapp_vendor">WhatsApp Vendor (Direct)</option>
+                        <option value="qikink">Qikink POD API</option>
+                        <option value="printrove">Printrove POD API</option>
+                        <option value="custom_api">Custom Supplier API</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                        Supplier / Vendor Name
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Surat Print Hub"
+                        value={supplierName}
+                        onChange={(e) => setSupplierName(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                        Vendor WhatsApp # (10-digit)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={10}
+                        placeholder="e.g. 98110XXXXX"
+                        value={supplierWhatsapp}
+                        onChange={(e) =>
+                          setSupplierWhatsapp(e.target.value.replace(/[^\d]/g, "").slice(0, 10))
+                        }
+                        className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                        Supplier SKU / Ref Code
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. SUP-HOOD-BLK-01"
+                        value={supplierSku}
+                        onChange={(e) => setSupplierSku(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                        Supplier Cost Price (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="e.g. 420"
+                        value={supplierCost}
+                        onChange={(e) => setSupplierCost(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs font-bold text-[#6D1835]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                        Dispatch / Delivery ETA
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="3–5 Business Days"
+                        value={dropshipDispatchDays}
+                        onChange={(e) => setDropshipDispatchDays(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs font-semibold text-indigo-950 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={dropshipPrepaidOnly}
+                      onChange={(e) => setDropshipPrepaidOnly(e.target.checked)}
+                      className="w-4 h-4 accent-[#6D1835]"
+                    />
+                    <span>Prepaid Only (Disable COD for this item to prevent RTO shipping loss)</span>
+                  </label>
+                </div>
+              )}
 
               <ImageUploadField
                 label="Primary Product Image (Front View)"

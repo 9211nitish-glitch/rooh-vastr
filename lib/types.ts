@@ -1,4 +1,4 @@
-export type ProductType = "ready_made" | "personalized" | "custom_printing" | "bulk";
+export type ProductType = "ready_made" | "personalized" | "custom_printing" | "bulk" | "dropship";
 
 export interface Category {
   id: string;
@@ -91,6 +91,15 @@ export interface Product {
   occasions?: string[];
   recipients?: string[];
   tags?: string[];
+
+  // Dropship / External Supplier Fulfillment fields
+  supplier_name?: string;
+  supplier_whatsapp?: string;
+  supplier_sku?: string;
+  supplier_cost?: number;
+  dropship_dispatch_days?: string;
+  dropship_prepaid_only?: boolean;
+  dropship_provider?: "whatsapp_vendor" | "qikink" | "printrove" | "custom_api";
 }
 
 export interface CartItem {
