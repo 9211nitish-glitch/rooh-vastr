@@ -1,7 +1,8 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { CartItem, Product } from "@/lib/types";
+import { calculateBundlePricing } from "@/lib/pricing/bundle";
 
 interface CartContextType {
   items: CartItem[];
@@ -9,6 +10,12 @@ interface CartContextType {
   removeFromCart: (itemId: string) => void;
   updateQuantity: (itemId: string, quantity: number) => void;
   clearCart: () => void;
+  rawSubtotal: number;
+  bundleDiscount: number;
+  bundlePercent: number;
+  bundleLabel: string | null;
+  itemsNeededForNextTier: number;
+  nextTierPercent: number | null;
   subtotal: number;
   itemCount: number;
   isCartOpen: boolean;
@@ -24,16 +31,19 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   // Load cart from localStorage on mount
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("rooh_vastr_cart");
-      if (saved) {
-        setItems(JSON.parse(saved));
+    const t = setTimeout(() => {
+      try {
+        const saved = localStorage.getItem("rooh_vastr_cart");
+        if (saved) {
+          setItems(JSON.parse(saved));
+        }
+      } catch (e) {
+        console.error("Failed to load cart from localStorage", e);
+      } finally {
+        setIsLoaded(true);
       }
-    } catch (e) {
-      console.error("Failed to load cart from localStorage", e);
-    } finally {
-      setIsLoaded(true);
-    }
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   // Save cart to localStorage
@@ -117,8 +127,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems([]);
   };
 
-  const subtotal = items.reduce((sum, item) => sum + item.item_total, 0);
-  const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
+  const bundleSummary = useMemo(() => calculateBundlePricing(items), [items]);
+  const subtotal = bundleSummary.discountedSubtotal;
+  const itemCount = bundleSummary.totalQty;
 
   return (
     <CartContext.Provider
@@ -128,6 +139,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         removeFromCart,
         updateQuantity,
         clearCart,
+        rawSubtotal: bundleSummary.rawSubtotal,
+        bundleDiscount: bundleSummary.bundleDiscount,
+        bundlePercent: bundleSummary.bundlePercent,
+        bundleLabel: bundleSummary.bundleLabel,
+        itemsNeededForNextTier: bundleSummary.itemsNeededForNextTier,
+        nextTierPercent: bundleSummary.nextTierPercent,
         subtotal,
         itemCount,
         isCartOpen,

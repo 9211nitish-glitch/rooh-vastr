@@ -1,70 +1,191 @@
 "use client";
 
-import React, { Suspense, useState, useEffect } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Search,
-  Package,
   Truck,
   CheckCircle2,
-  Clock,
-  Sparkles,
   MessageCircle,
   HelpCircle,
   ChevronRight,
   ShieldCheck,
+  MapPin,
 } from "lucide-react";
+import PorterLiveMap from "@/components/tracking/PorterLiveMap";
+import {
+  PorterBookingRecord,
+  STUDIO_ORIGIN,
+  getPorterStatusMeta,
+  haversineKm,
+  interpolateRiderPoint,
+  isDelhiNcrPincode,
+  resolveNcrDropPoint,
+} from "@/lib/shipping/porter";
+
+interface StoredOrder {
+  id: string;
+  customer_name?: string;
+  customer_phone?: string;
+  shipping_address?: string;
+  pincode?: string;
+  status?: string;
+  courier_name?: string;
+  tracking_id?: string;
+  placed_at?: string;
+  items?: Array<{ name: string; quantity?: number }>;
+  porter_booking?: PorterBookingRecord | null;
+}
+
+interface TrackedOrderView {
+  id: string;
+  type: "order" | "custom_order";
+  customer_name?: string;
+  product_name?: string;
+  shipping_address?: string;
+  placed_at: string;
+  status: string;
+  carrier?: string;
+  tracking_number?: string;
+  estimated_delivery: string;
+  current_step: number;
+  porter_booking?: PorterBookingRecord | null;
+}
+
+function deriveOrderStep(order: StoredOrder): { step: number; statusLabel: string } {
+  if (order.porter_booking) {
+    const meta = getPorterStatusMeta(order.porter_booking.status);
+    return { step: meta.step, statusLabel: meta.label };
+  }
+  switch (order.status) {
+    case "processing":
+      return { step: 2, statusLabel: "Packed & Quality Inspection Complete" };
+    case "shipped":
+      return { step: 3, statusLabel: "Out for Delivery / On The Way" };
+    case "delivered":
+      return { step: 4, statusLabel: "Delivered Successfully" };
+    default:
+      return { step: 1, statusLabel: "Order Confirmed at Studio" };
+  }
+}
 
 function TrackOrderContent() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get("orderId") || "";
 
   const [query, setQuery] = useState(initialQuery);
-  const [trackedResult, setTrackedResult] = useState<{
-    id: string;
-    type: "order" | "custom_order";
-    customer_name?: string;
-    product_name?: string;
-    placed_at: string;
-    status: string;
-    carrier?: string;
-    tracking_number?: string;
-    estimated_delivery: string;
-    current_step: number;
-  } | null>(null);
-
+  const [trackedResult, setTrackedResult] = useState<TrackedOrderView | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  const [isRefreshingMap, setIsRefreshingMap] = useState(false);
 
-  const handleSearch = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!query.trim()) return;
-
+  const runLookup = useCallback(async (rawInput: string) => {
+    const q = rawInput.trim().toUpperCase();
+    if (!q) return;
     setHasSearched(true);
-    const q = query.trim().toUpperCase();
 
-    // Check localStorage orders
+    // 1. Check live Porter tracking endpoint first
+    let serverBooking: PorterBookingRecord | null = null;
     try {
-      const orders = JSON.parse(localStorage.getItem("rooh_orders") || "[]");
+      const res = await fetch(`/api/shipping/porter/status?orderId=${encodeURIComponent(q)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.found && data.booking) {
+          serverBooking = data.booking;
+        }
+      }
+    } catch {
+      // Fall back cleanly to localStorage
+    }
+
+    // 2. Check localStorage orders
+    try {
+      const orders: StoredOrder[] = JSON.parse(localStorage.getItem("rooh_orders") || "[]");
       const foundOrder = orders.find(
-        (o: { id: string; customer_phone?: string }) =>
-          o.id.toUpperCase() === q || (o.customer_phone && o.customer_phone.includes(q))
+        (o) =>
+          o.id.toUpperCase() === q ||
+          (o.customer_phone && o.customer_phone.toUpperCase().includes(q)) ||
+          (o.tracking_id && o.tracking_id.toUpperCase() === q)
       );
 
       if (foundOrder) {
+        const activeBooking = serverBooking || foundOrder.porter_booking || null;
+        const mergedOrder: StoredOrder = { ...foundOrder, porter_booking: activeBooking };
+        const derived = deriveOrderStep(mergedOrder);
+        const itemCount = foundOrder.items?.length || 0;
+        const pinMatch = (foundOrder.shipping_address || "").match(/\b(\d{6})\b/);
+        const pin = foundOrder.pincode || pinMatch?.[1] || "";
+
+        // If NCR order shipped via Porter without booking object yet, construct preview route
+        let resolvedBooking = activeBooking;
+        if (
+          !resolvedBooking &&
+          (foundOrder.courier_name?.toLowerCase().includes("porter") ||
+            (isDelhiNcrPincode(pin) && foundOrder.status === "shipped"))
+        ) {
+          const drop = resolveNcrDropPoint(pin || "110016");
+          const progress = foundOrder.status === "delivered" ? 100 : 62;
+          resolvedBooking = {
+            orderId: foundOrder.id,
+            porterOrderId: foundOrder.tracking_id || `PRT-NCR-${foundOrder.id.slice(-4)}`,
+            trackingId: foundOrder.tracking_id || `PRT-NCR-${foundOrder.id.slice(-4)}`,
+            providerMode: "sandbox",
+            carrierName: foundOrder.courier_name || "Porter Hyperlocal (2-Wheeler)",
+            vehicleType: "2-Wheeler Bike",
+            status: foundOrder.status === "delivered" ? "delivered" : "on_the_way",
+            statusLabel:
+              foundOrder.status === "delivered"
+                ? "Delivered Successfully"
+                : "Rider On The Way (Delhi NCR)",
+            progressPercent: progress,
+            fareInr: 65,
+            distanceKm: haversineKm(STUDIO_ORIGIN, drop),
+            etaMins: foundOrder.status === "delivered" ? 0 : 18,
+            pickupPoint: STUDIO_ORIGIN,
+            dropPoint: drop,
+            riderPoint: interpolateRiderPoint(STUDIO_ORIGIN, drop, progress),
+            riderName: "Rajesh Kumar",
+            riderPhone: "+91 98110 44210",
+            riderVehicle: "DL 3S CR 4821",
+            updatedAt: new Date().toISOString(),
+            events: [
+              {
+                status: foundOrder.status === "delivered" ? "delivered" : "on_the_way",
+                label:
+                  foundOrder.status === "delivered"
+                    ? "Delivered at doorstep"
+                    : "Rider picked up package & is en route",
+                timestamp: new Date().toISOString(),
+              },
+            ],
+          };
+        }
+
         setTrackedResult({
           id: foundOrder.id,
           type: "order",
           customer_name: foundOrder.customer_name,
-          product_name: `${foundOrder.items?.[0]?.name} ${
-            foundOrder.items?.length > 1 ? `(+${foundOrder.items.length - 1} more)` : ""
+          product_name: `${foundOrder.items?.[0]?.name || "Rooh Vastr Order"}${
+            itemCount > 1 ? ` (+${itemCount - 1} more)` : ""
           }`,
+          shipping_address: foundOrder.shipping_address,
           placed_at: new Date(foundOrder.placed_at || Date.now()).toLocaleDateString("en-IN"),
-          status: "In Studio Tailoring & Quality Inspection",
-          carrier: "BlueDart Express Air",
-          tracking_number: `BD-${Math.floor(10000000 + Math.random() * 90000000)}`,
-          estimated_delivery: "Within 3-4 Business Days",
-          current_step: 2,
+          status: resolvedBooking?.statusLabel || derived.statusLabel,
+          carrier:
+            resolvedBooking?.carrierName || foundOrder.courier_name || "Express Courier",
+          tracking_number:
+            resolvedBooking?.porterOrderId || foundOrder.tracking_id || "Assigned on dispatch",
+          estimated_delivery: resolvedBooking
+            ? resolvedBooking.status === "delivered"
+              ? "Delivered Today"
+              : `~${resolvedBooking.etaMins} mins (Same-Day Porter NCR)`
+            : isDelhiNcrPincode(pin)
+            ? "Same-Day Porter NCR"
+            : "Within 3-5 Business Days",
+          current_step: resolvedBooking
+            ? getPorterStatusMeta(resolvedBooking.status).step
+            : derived.step,
+          porter_booking: resolvedBooking,
         });
         return;
       }
@@ -94,19 +215,77 @@ function TrackOrderContent() {
       console.error(err);
     }
 
-    // Default simulation for demo query
+    if (serverBooking) {
+      const meta = getPorterStatusMeta(serverBooking.status);
+      setTrackedResult({
+        id: serverBooking.orderId,
+        type: "order",
+        customer_name: serverBooking.dropPoint.label,
+        product_name: "Rooh Vastr Hyperlocal Order",
+        placed_at: new Date(serverBooking.updatedAt).toLocaleDateString("en-IN"),
+        status: serverBooking.statusLabel,
+        carrier: serverBooking.carrierName,
+        tracking_number: serverBooking.porterOrderId,
+        estimated_delivery:
+          serverBooking.status === "delivered"
+            ? "Delivered"
+            : `~${serverBooking.etaMins} mins (Porter NCR)`,
+        current_step: meta.step,
+        porter_booking: serverBooking,
+      });
+      return;
+    }
+
+    // Demo fallback query
     if (q.startsWith("RV-ORD")) {
+      const drop = resolveNcrDropPoint("110016", "New Delhi");
+      const progress = 68;
+      const demoBooking: PorterBookingRecord = {
+        orderId: q,
+        porterOrderId: `PRT-NCR-${q.slice(-4)}`,
+        trackingId: `PRT-NCR-${q.slice(-4)}`,
+        providerMode: "sandbox",
+        carrierName: "Porter Hyperlocal (2-Wheeler)",
+        vehicleType: "2-Wheeler Bike",
+        status: "on_the_way",
+        statusLabel: "Rider On The Way to You",
+        progressPercent: progress,
+        fareInr: 45,
+        distanceKm: haversineKm(STUDIO_ORIGIN, drop),
+        etaMins: 14,
+        pickupPoint: STUDIO_ORIGIN,
+        dropPoint: drop,
+        riderPoint: interpolateRiderPoint(STUDIO_ORIGIN, drop, progress),
+        riderName: "Rajesh Kumar",
+        riderPhone: "+91 98110 44210",
+        riderVehicle: "DL 3S CR 4821",
+        updatedAt: new Date().toISOString(),
+        events: [
+          {
+            status: "on_the_way",
+            label: "Porter rider en route across South Delhi",
+            timestamp: new Date().toISOString(),
+          },
+          {
+            status: "order_picked_up",
+            label: "Picked up from Rooh Vastr Studio Hub",
+            timestamp: new Date(Date.now() - 600000).toISOString(),
+          },
+        ],
+      };
+
       setTrackedResult({
         id: q,
         type: "order",
         customer_name: "Valued Patron",
         product_name: "Signature Rooh Vastr Apparel",
         placed_at: "Recent",
-        status: "In Quality Inspection & Hand Pressing",
-        carrier: "BlueDart Express Air",
-        tracking_number: `BD-89210492`,
-        estimated_delivery: "3 Days",
-        current_step: 2,
+        status: demoBooking.statusLabel,
+        carrier: demoBooking.carrierName,
+        tracking_number: demoBooking.porterOrderId,
+        estimated_delivery: "~14 mins (Porter NCR)",
+        current_step: 3,
+        porter_booking: demoBooking,
       });
     } else if (q.startsWith("RV-POD")) {
       setTrackedResult({
@@ -123,13 +302,42 @@ function TrackOrderContent() {
     } else {
       setTrackedResult(null);
     }
+  }, []);
+
+  const handleSearch = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!query.trim()) return;
+    void runLookup(query);
   };
 
-  useEffect(() => {
-    if (initialQuery) {
-      handleSearch();
+  const handleRefreshLiveTracking = useCallback(async () => {
+    if (!trackedResult?.id) return;
+    setIsRefreshingMap(true);
+    try {
+      await runLookup(trackedResult.id);
+    } finally {
+      setIsRefreshingMap(false);
     }
-  }, [initialQuery]);
+  }, [trackedResult?.id, runLookup]);
+
+  useEffect(() => {
+    if (!initialQuery) return;
+    const t = setTimeout(() => {
+      void runLookup(initialQuery);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [initialQuery, runLookup]);
+
+  // Auto-poll live Porter GPS every 8 seconds while active
+  useEffect(() => {
+    if (!trackedResult?.porter_booking || trackedResult.porter_booking.status === "delivered") {
+      return;
+    }
+    const interval = setInterval(() => {
+      void runLookup(trackedResult.id);
+    }, 8000);
+    return () => clearInterval(interval);
+  }, [trackedResult?.id, trackedResult?.porter_booking, runLookup]);
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] py-10 md:py-16">
@@ -138,19 +346,19 @@ function TrackOrderContent() {
         <div className="text-xs text-gray-500 flex items-center gap-2">
           <Link href="/" className="hover:text-[#6D1835]">Home</Link>
           <ChevronRight className="w-3 h-3 text-gray-400" />
-          <span className="text-[#242124] font-medium">Track Order & Custom Request</span>
+          <span className="text-[#242124] font-medium">Track Order & Live Map</span>
         </div>
 
         {/* Heading */}
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#6D1835]/10 text-[#6D1835] text-xs font-semibold">
-            <Truck className="w-3.5 h-3.5" /> Live Studio & Courier Tracking
+            <Truck className="w-3.5 h-3.5" /> Live Porter NCR Map &amp; Courier Tracking
           </div>
           <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#242124]">
             Track Your Rooh Vastr Journey
           </h1>
           <p className="text-stone-500 text-xs sm:text-sm">
-            Enter your Order Number (e.g., <code className="bg-stone-200 px-1 py-0.5 rounded text-stone-800">RV-ORD-928194</code>) or Custom POD Reference (e.g., <code className="bg-stone-200 px-1 py-0.5 rounded text-stone-800">RV-POD-102938</code>).
+            Enter your Order Number (e.g., <code className="bg-stone-200 px-1 py-0.5 rounded text-stone-800">RV-ORD-948185</code>) or Phone Number to view live status and Delhi NCR Porter rider location.
           </p>
         </div>
 
@@ -161,7 +369,7 @@ function TrackOrderContent() {
               <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Enter Order ID or WhatsApp Phone"
+                placeholder="Enter Order ID (e.g. RV-ORD-948185) or Phone"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 className="w-full pl-10 pr-4 py-3 bg-[#FAF7F2] border border-stone-300 rounded-2xl text-xs font-mono font-bold text-[#242124] focus:outline-none focus:ring-2 focus:ring-[#6D1835]"
@@ -169,9 +377,9 @@ function TrackOrderContent() {
             </div>
             <button
               type="submit"
-              className="px-6 py-3 bg-[#6D1835] hover:bg-[#521327] text-white text-xs font-bold rounded-2xl shadow-sm transition-all"
+              className="px-6 py-3 bg-[#6D1835] hover:bg-[#521327] text-white text-xs font-bold rounded-2xl shadow-sm transition-all cursor-pointer"
             >
-              Track
+              Track Live
             </button>
           </form>
         </div>
@@ -185,7 +393,7 @@ function TrackOrderContent() {
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-stone-100 pb-6">
                   <div>
                     <span className="text-xs uppercase font-bold text-[#6D1835] tracking-widest">
-                      {trackedResult.type === "custom_order" ? "Custom POD Request" : "Ready-Made Order"}
+                      {trackedResult.type === "custom_order" ? "Custom POD Request" : "Order Details & Live Status"}
                     </span>
                     <h2 className="font-serif text-2xl font-bold text-[#242124]">
                       {trackedResult.id}
@@ -193,22 +401,39 @@ function TrackOrderContent() {
                     <p className="text-xs text-stone-500 mt-1">
                       {trackedResult.product_name} · Ordered on {trackedResult.placed_at}
                     </p>
+                    {trackedResult.shipping_address && (
+                      <p className="text-[11px] text-stone-500 mt-1 flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-[#6D1835] shrink-0" />
+                        <span>{trackedResult.shipping_address}</span>
+                      </p>
+                    )}
                   </div>
 
                   <div className="text-left sm:text-right">
                     <span className="text-[10px] text-stone-400 uppercase tracking-wide block">
-                      Estimated Delivery
+                      Current Status / ETA
                     </span>
-                    <span className="text-sm font-bold text-emerald-700">
-                      {trackedResult.estimated_delivery}
+                    <span className="text-sm font-bold text-emerald-700 block">
+                      {trackedResult.status}
+                    </span>
+                    <span className="text-[11px] text-stone-500">
+                      ETA: {trackedResult.estimated_delivery}
                     </span>
                   </div>
                 </div>
 
+                {/* Live Porter Map (Visible for NCR Porter Dispatches) */}
+                {trackedResult.porter_booking && (
+                  <PorterLiveMap
+                    booking={trackedResult.porter_booking}
+                    onRefresh={handleRefreshLiveTracking}
+                    isRefreshing={isRefreshingMap}
+                  />
+                )}
+
                 {/* Stepper Timeline */}
-                <div className="py-4">
+                <div className="py-2">
                   {trackedResult.type === "custom_order" ? (
-                    /* Custom POD Steps */
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                       {[
                         { step: 1, title: "Request Received", desc: "Studio team assigned" },
@@ -238,13 +463,12 @@ function TrackOrderContent() {
                       ))}
                     </div>
                   ) : (
-                    /* Standard Order Steps */
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                       {[
-                        { step: 1, title: "Order Confirmed", desc: "Payment verified" },
-                        { step: 2, title: "Studio Tailoring", desc: "Packaging & quality check" },
-                        { step: 3, title: "Dispatched", desc: trackedResult.carrier || "Air Courier" },
-                        { step: 4, title: "Delivered", desc: "At your doorstep" },
+                        { step: 1, title: "Order Confirmed", desc: "Payment / order received" },
+                        { step: 2, title: "Order Ready", desc: "Packed & rider assigned" },
+                        { step: 3, title: "On The Way", desc: trackedResult.carrier || "Porter / Courier" },
+                        { step: 4, title: "Delivered", desc: "Handed over safely" },
                       ].map((s) => (
                         <div key={s.step} className="flex sm:flex-col items-center sm:text-center gap-3 sm:gap-2">
                           <div
@@ -254,7 +478,7 @@ function TrackOrderContent() {
                                 : "bg-stone-100 text-stone-400"
                             }`}
                           >
-                            {trackedResult.current_step > s.step ? (
+                            {trackedResult.current_step >= 4 || trackedResult.current_step > s.step ? (
                               <CheckCircle2 className="w-5 h-5 text-white" />
                             ) : (
                               s.step
@@ -274,12 +498,15 @@ function TrackOrderContent() {
                 <div className="p-4 bg-stone-50 rounded-2xl flex flex-col sm:flex-row justify-between items-center gap-3 text-xs">
                   <div className="flex items-center gap-2 text-stone-600">
                     <ShieldCheck className="w-4 h-4 text-[#6D1835]" />
-                    <span>Courier AWB: <strong>{trackedResult.tracking_number || "In transit dispatch"}</strong></span>
+                    <span>
+                      Courier / Tracking ID:{" "}
+                      <strong className="font-mono">{trackedResult.tracking_number || "Pending dispatch"}</strong>
+                    </span>
                   </div>
 
                   <a
                     href={`https://wa.me/919654861504?text=${encodeURIComponent(
-                      `Hi Rooh Vastr Support! I am inquiring about tracking for ${trackedResult.id}.`
+                      `Hi Rooh Vastr Support! I am checking tracking for ${trackedResult.id}.`
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"

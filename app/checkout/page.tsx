@@ -1,27 +1,33 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/context/CartContext";
 import { formatPrice } from "@/lib/utils";
+import type { PorterQuoteResult } from "@/lib/shipping/porter";
 import {
   ShieldCheck,
   CreditCard,
   Banknote,
   Truck,
-  CheckCircle2,
   Lock,
   ChevronRight,
   ShoppingBag,
-  ArrowRight,
-  Info,
 } from "lucide-react";
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { items, subtotal, clearCart } = useCart();
+  const {
+    items,
+    rawSubtotal,
+    bundleDiscount,
+    bundlePercent,
+    bundleLabel,
+    subtotal,
+    clearCart,
+  } = useCart();
 
   // Contact & Shipping Form
   const [email, setEmail] = useState("");
@@ -30,16 +36,58 @@ export default function CheckoutPage() {
   const [addressLine, setAddressLine] = useState("");
   const [apartment, setApartment] = useState("");
   const [city, setCity] = useState("");
-  const [stateName, setStateName] = useState("Rajasthan");
+  const [stateName, setStateName] = useState("Delhi");
   const [pincode, setPincode] = useState("");
   const [orderNotes, setOrderNotes] = useState("");
+
+  // Live Porter / Courier Delivery Quote State
+  const [deliveryQuote, setDeliveryQuote] = useState<PorterQuoteResult | null>(null);
+  const [isCheckingQuote, setIsCheckingQuote] = useState(false);
 
   // Payment method: "razorpay" | "cod"
   const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cod">("razorpay");
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // Free shipping over 999
-  const shippingFee = subtotal >= 999 || subtotal === 0 ? 0 : 99;
+  useEffect(() => {
+    const cleanPin = pincode.trim();
+    if (!/^\d{6}$/.test(cleanPin)) {
+      const t = setTimeout(() => setDeliveryQuote(null), 0);
+      return () => clearTimeout(t);
+    }
+
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      setIsCheckingQuote(true);
+      try {
+        const res = await fetch("/api/shipping/porter/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pincode: cleanPin,
+            subtotal,
+            city,
+          }),
+        });
+        const data = await res.json();
+        if (!cancelled && res.ok && data.success && data.quote) {
+          setDeliveryQuote(data.quote);
+        }
+      } catch {
+        // Keep standard fallback if offline
+      } finally {
+        if (!cancelled) setIsCheckingQuote(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [pincode, subtotal, city]);
+
+  // Dynamic Delivery Fee (Porter actual fare for Delhi NCR, Free above ₹999 outside NCR)
+  const fallbackShippingFee = subtotal >= 999 || subtotal === 0 ? 0 : 99;
+  const shippingFee = deliveryQuote ? deliveryQuote.fareInr : fallbackShippingFee;
   const grandTotal = subtotal + shippingFee;
 
   const handlePlaceOrder = (e: React.FormEvent) => {
@@ -59,6 +107,8 @@ export default function CheckoutPage() {
       customer_email: email,
       customer_phone: phone,
       shipping_address: `${addressLine}, ${apartment ? apartment + ", " : ""}${city}, ${stateName} - ${pincode}`,
+      pincode: pincode.trim(),
+      city: city.trim(),
       items: items.map((i) => ({
         name: i.product.name,
         quantity: i.quantity,
@@ -67,8 +117,14 @@ export default function CheckoutPage() {
         price: i.unit_price,
         item_total: i.item_total,
       })),
+      raw_subtotal: rawSubtotal,
+      bundle_discount: bundleDiscount,
+      bundle_label: bundleLabel,
       subtotal,
       shipping_fee: shippingFee,
+      delivery_mode: deliveryQuote?.deliveryMode || "standard_courier",
+      courier_name: deliveryQuote?.carrierName || "Pan-India Express Air",
+      porter_quote: deliveryQuote || null,
       grand_total: grandTotal,
       payment_method: paymentMethod,
       payment_status: paymentMethod === "razorpay" ? "paid" : "pending_cod",
@@ -286,6 +342,43 @@ export default function CheckoutPage() {
                     className="w-full px-3.5 py-2 bg-[#FAF7F2] border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
                   />
                 </div>
+
+                {/* Live PIN Code Delivery & Porter Hyperlocal Fare Box */}
+                {(isCheckingQuote || deliveryQuote) && (
+                  <div
+                    className={`rounded-2xl p-4 border text-xs space-y-1.5 ${
+                      deliveryQuote?.isDelhiNcr
+                        ? "bg-emerald-50/70 border-emerald-200"
+                        : "bg-stone-50 border-stone-200"
+                    }`}
+                  >
+                    {isCheckingQuote ? (
+                      <div className="flex items-center gap-2 font-semibold text-stone-600">
+                        <Truck className="w-4 h-4 animate-pulse text-[#6D1835]" />
+                        <span>Calculating live Porter NCR delivery fare for PIN {pincode}...</span>
+                      </div>
+                    ) : deliveryQuote ? (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#242124] flex items-center gap-1.5">
+                            <Truck className="w-4 h-4 text-emerald-700" />
+                            {deliveryQuote.carrierName} ({deliveryQuote.vehicleType})
+                          </span>
+                          <span className="font-bold text-emerald-800 text-sm">
+                            {deliveryQuote.fareInr === 0 ? "FREE" : formatPrice(deliveryQuote.fareInr)}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-stone-600 flex flex-wrap items-center justify-between gap-2">
+                          <span>Zone: {deliveryQuote.zoneLabel}</span>
+                          <span className="font-semibold text-[#6D1835]">
+                            ETA: {deliveryQuote.etaLabel}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-stone-500">{deliveryQuote.note}</p>
+                      </>
+                    ) : null}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -399,11 +492,27 @@ export default function CheckoutPage() {
               {/* Price Calculation */}
               <div className="space-y-2 pt-3 border-t border-stone-100 text-xs text-stone-600">
                 <div className="flex justify-between">
+                  <span>Items Total</span>
+                  <span className={bundleDiscount > 0 ? "line-through text-stone-400" : "font-semibold text-stone-900"}>
+                    {formatPrice(rawSubtotal)}
+                  </span>
+                </div>
+                {bundleDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>{bundleLabel || `Bundle Savings (${bundlePercent}% OFF)`}</span>
+                    <span>-{formatPrice(bundleDiscount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
                   <span>Subtotal</span>
                   <span className="font-semibold text-stone-900">{formatPrice(subtotal)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Delivery</span>
+                  <span>
+                    {deliveryQuote?.isDelhiNcr
+                      ? `Porter Hyperlocal (${deliveryQuote.distanceKm} km)`
+                      : "Delivery"}
+                  </span>
                   <span>
                     {shippingFee === 0 ? (
                       <span className="text-emerald-700 font-semibold uppercase">Free</span>

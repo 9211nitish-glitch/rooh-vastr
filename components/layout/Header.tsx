@@ -105,7 +105,20 @@ function MobileCategoryNav({
 
 export default function Header() {
   const router = useRouter();
-  const { items, itemCount, subtotal, isCartOpen, setIsCartOpen, updateQuantity, removeFromCart } = useCart();
+  const {
+    items,
+    itemCount,
+    rawSubtotal,
+    bundleDiscount,
+    bundlePercent,
+    itemsNeededForNextTier,
+    nextTierPercent,
+    subtotal,
+    isCartOpen,
+    setIsCartOpen,
+    updateQuantity,
+    removeFromCart,
+  } = useCart();
   const { wishlistCount } = useWishlist();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isGiftModalOpen, setIsGiftModalOpen] = useState(false);
@@ -461,11 +474,34 @@ export default function Header() {
               {/* Drawer Footer */}
               {items.length > 0 && (
                 <div className="p-5 border-t border-[#EAE0D5] bg-white space-y-3">
+                  {nextTierPercent && itemsNeededForNextTier > 0 && (
+                    <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                      Add <strong>{itemsNeededForNextTier}</strong> more item{itemsNeededForNextTier > 1 ? "s" : ""} to unlock{" "}
+                      <strong>{nextTierPercent}% Bundle Savings</strong>!
+                    </div>
+                  )}
+
+                  {bundleDiscount > 0 && (
+                    <div className="flex justify-between items-center text-xs text-emerald-700 font-bold">
+                      <span>Dynamic Bundle Discount ({bundlePercent}% OFF)</span>
+                      <span>-{formatPrice(bundleDiscount)}</span>
+                    </div>
+                  )}
+
                   <div className="flex justify-between items-center text-sm">
                     <span className="text-gray-600">Subtotal</span>
-                    <span className="font-serif font-bold text-base text-[#242124]">{formatPrice(subtotal)}</span>
+                    <div className="flex items-center gap-2">
+                      {bundleDiscount > 0 && (
+                        <span className="text-xs text-stone-400 line-through">
+                          {formatPrice(rawSubtotal)}
+                        </span>
+                      )}
+                      <span className="font-serif font-bold text-base text-[#242124]">
+                        {formatPrice(subtotal)}
+                      </span>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-gray-500">Shipping & taxes calculated at checkout.</p>
+                  <p className="text-[11px] text-gray-500">Live Porter NCR / Courier delivery calculated at checkout.</p>
                   <div className="grid grid-cols-2 gap-2">
                     <Link
                       href="/cart"

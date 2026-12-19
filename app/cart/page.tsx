@@ -15,7 +15,6 @@ import {
   Truck,
   RotateCcw,
   ChevronRight,
-  Gift,
 } from "lucide-react";
 
 const VALID_COUPONS: Record<string, { discountType: "percent" | "fixed"; value: number; label: string }> = {
@@ -25,7 +24,19 @@ const VALID_COUPONS: Record<string, { discountType: "percent" | "fixed"; value: 
 };
 
 export default function CartPage() {
-  const { items, updateQuantity, removeFromCart, subtotal, clearCart } = useCart();
+  const {
+    items,
+    updateQuantity,
+    removeFromCart,
+    rawSubtotal,
+    bundleDiscount,
+    bundlePercent,
+    bundleLabel,
+    itemsNeededForNextTier,
+    nextTierPercent,
+    subtotal,
+    clearCart,
+  } = useCart();
   const [couponCode, setCouponCode] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
@@ -311,6 +322,27 @@ export default function CartPage() {
               </h3>
 
               <div className="space-y-2.5 text-xs text-stone-600">
+                <div className="flex justify-between">
+                  <span>Items Total</span>
+                  <span className={bundleDiscount > 0 ? "line-through text-stone-400" : "font-semibold text-stone-900"}>
+                    {formatPrice(rawSubtotal)}
+                  </span>
+                </div>
+
+                {bundleDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>{bundleLabel || `Bundle Discount (${bundlePercent}% OFF)`}</span>
+                    <span>-{formatPrice(bundleDiscount)}</span>
+                  </div>
+                )}
+
+                {nextTierPercent && itemsNeededForNextTier > 0 && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                    Add <strong>{itemsNeededForNextTier}</strong> more item{itemsNeededForNextTier > 1 ? "s" : ""} for{" "}
+                    <strong>{nextTierPercent}% OFF</strong> Bundle Pricing!
+                  </div>
+                )}
+
                 <div className="flex justify-between">
                   <span>Bag Subtotal</span>
                   <span className="font-semibold text-stone-900">{formatPrice(subtotal)}</span>

@@ -3,31 +3,24 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
-  ShoppingCart,
   Search,
-  Filter,
-  CheckCircle2,
-  Clock,
-  Truck,
-  XCircle,
-  Eye,
-  Edit,
   Download,
   Printer,
   ChevronRight,
-  User,
   Phone,
-  Mail,
-  MapPin,
-  CreditCard,
-  Banknote,
-  Send,
   MessageCircle,
-  FileText,
-  AlertCircle,
   X,
+  Bike,
+  Navigation,
 } from "lucide-react";
 import { formatPrice } from "@/lib/utils";
+import {
+  isDelhiNcrPincode,
+  PorterBookingRecord,
+  PorterTrackingStatus,
+  getPorterStatusMeta,
+  interpolateRiderPoint,
+} from "@/lib/shipping/porter";
 
 interface OrderItem {
   name: string;
@@ -52,9 +45,20 @@ interface Order {
   payment_status: "paid" | "pending_cod" | "refunded" | "failed";
   status: "confirmed" | "processing" | "shipped" | "delivered" | "cancelled";
   placed_at: string;
+  pincode?: string;
+  delivery_mode?: "porter_hyperlocal" | "standard_courier";
   courier_name?: string;
   tracking_id?: string;
+  porter_booking?: PorterBookingRecord | null;
   order_notes?: string;
+}
+
+function extractPincode(order: { pincode?: string; shipping_address?: string }): string {
+  if (order.pincode && /^\d{6}$/.test(order.pincode.trim())) {
+    return order.pincode.trim();
+  }
+  const match = (order.shipping_address || "").match(/\b(\d{6})\b/);
+  return match ? match[1] : "";
 }
 
 export default function AdminOrdersPage() {
@@ -62,97 +66,110 @@ export default function AdminOrdersPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [courierInput, setCourierInput] = useState("");
   const [trackingInput, setTrackingInput] = useState("");
+  const [isBookingPorter, setIsBookingPorter] = useState(false);
+  const [isSendingWa, setIsSendingWa] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("rooh_orders");
-      if (stored) {
-        setOrders(JSON.parse(stored));
-      } else {
-        const demoOrders: Order[] = [
-          {
-            id: "RV-ORD-948201",
-            customer_name: "Aarav Sharma",
-            customer_email: "aarav.sharma@gmail.com",
-            customer_phone: "+91 98234 11223",
-            shipping_address: "B-402, Lotus Heights, Malviya Nagar, Jaipur, Rajasthan - 302017",
-            items: [
-              { name: "Customized Couple Heart T-Shirt", quantity: 2, size: "L", color: "Maroon", price: 999 },
-            ],
-            subtotal: 1998,
-            shipping_fee: 0,
-            grand_total: 1998,
-            payment_method: "razorpay",
-            payment_status: "paid",
-            status: "processing",
-            placed_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-            order_notes: "Please write 'Always Yours, Aarav' on the gift card.",
-          },
-          {
-            id: "RV-ORD-948199",
-            customer_name: "Pooja Deshmukh",
-            customer_email: "pooja.d@yahoo.com",
-            customer_phone: "+91 99881 22334",
-            shipping_address: "Flat 12, Sunrise Residency, Viman Nagar, Pune, Maharashtra - 411014",
-            items: [
-              { name: "Personalized Magic Color Changing Mug", quantity: 1, size: "Standard", color: "Black", price: 449 },
-            ],
-            subtotal: 449,
-            shipping_fee: 99,
-            grand_total: 548,
-            payment_method: "cod",
-            payment_status: "pending_cod",
-            status: "confirmed",
-            placed_at: new Date(Date.now() - 3600000 * 5).toISOString(),
-          },
-          {
-            id: "RV-ORD-948185",
-            customer_name: "Vikram Singhania",
-            customer_email: "vikram.singh@outlook.com",
-            customer_phone: "+91 97110 55443",
-            shipping_address: "C-14, Hauz Khas Enclave, New Delhi, Delhi - 110016",
-            items: [
-              { name: "Custom Spotify Song Plaque with Wooden Stand", quantity: 1, size: "A4", color: "Clear", price: 799 },
-            ],
-            subtotal: 799,
-            shipping_fee: 0,
-            grand_total: 799,
-            payment_method: "razorpay",
-            payment_status: "paid",
-            status: "shipped",
-            courier_name: "BlueDart Express",
-            tracking_id: "BLU-8829104",
-            placed_at: new Date(Date.now() - 86400000).toISOString(),
-          },
-          {
-            id: "RV-ORD-948150",
-            customer_name: "Neha Sundaram",
-            customer_email: "neha.sun@gmail.com",
-            customer_phone: "+91 94441 88990",
-            shipping_address: "18, 4th Cross, Indiranagar, Bengaluru, Karnataka - 560038",
-            items: [
-              { name: "Bespoke Memory Photo Collage Cushion", quantity: 2, size: "16x16 inch", color: "Off-White", price: 699 },
-            ],
-            subtotal: 1398,
-            shipping_fee: 0,
-            grand_total: 1398,
-            payment_method: "razorpay",
-            payment_status: "paid",
-            status: "delivered",
-            courier_name: "Delhivery Surface",
-            tracking_id: "DLH-9921827",
-            placed_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-          },
-        ];
-        setOrders(demoOrders);
-        localStorage.setItem("rooh_orders", JSON.stringify(demoOrders));
+    const t = setTimeout(() => {
+      try {
+        const stored = localStorage.getItem("rooh_orders");
+        if (stored) {
+          setOrders(JSON.parse(stored));
+        } else {
+          const demoOrders: Order[] = [
+            {
+              id: "RV-ORD-948201",
+              customer_name: "Aarav Sharma",
+              customer_email: "aarav.sharma@gmail.com",
+              customer_phone: "+91 98234 11223",
+              shipping_address: "B-402, Lotus Heights, Malviya Nagar, New Delhi, Delhi - 110017",
+              pincode: "110017",
+              delivery_mode: "porter_hyperlocal",
+              items: [
+                { name: "Customized Couple Heart T-Shirt", quantity: 2, size: "L", color: "Maroon", price: 999 },
+              ],
+              subtotal: 1998,
+              shipping_fee: 65,
+              grand_total: 2063,
+              payment_method: "razorpay",
+              payment_status: "paid",
+              status: "processing",
+              placed_at: new Date(Date.now() - 3600000 * 2).toISOString(),
+              order_notes: "Please write 'Always Yours, Aarav' on the gift card.",
+            },
+            {
+              id: "RV-ORD-948199",
+              customer_name: "Pooja Deshmukh",
+              customer_email: "pooja.d@yahoo.com",
+              customer_phone: "+91 99881 22334",
+              shipping_address: "Flat 12, Sector 18, Noida, Uttar Pradesh - 201301",
+              pincode: "201301",
+              delivery_mode: "porter_hyperlocal",
+              items: [
+                { name: "Personalized Magic Color Changing Mug", quantity: 1, size: "Standard", color: "Black", price: 449 },
+              ],
+              subtotal: 449,
+              shipping_fee: 175,
+              grand_total: 624,
+              payment_method: "cod",
+              payment_status: "pending_cod",
+              status: "confirmed",
+              placed_at: new Date(Date.now() - 3600000 * 5).toISOString(),
+            },
+            {
+              id: "RV-ORD-948185",
+              customer_name: "Vikram Singhania",
+              customer_email: "vikram.singh@outlook.com",
+              customer_phone: "+91 97110 55443",
+              shipping_address: "C-14, Hauz Khas Enclave, New Delhi, Delhi - 110016",
+              pincode: "110016",
+              delivery_mode: "porter_hyperlocal",
+              items: [
+                { name: "Custom Spotify Song Plaque with Wooden Stand", quantity: 1, size: "A4", color: "Clear", price: 799 },
+              ],
+              subtotal: 799,
+              shipping_fee: 45,
+              grand_total: 844,
+              payment_method: "razorpay",
+              payment_status: "paid",
+              status: "shipped",
+              courier_name: "Porter Hyperlocal (2-Wheeler)",
+              tracking_id: "PRT-NCR-4821",
+              placed_at: new Date(Date.now() - 86400000).toISOString(),
+            },
+            {
+              id: "RV-ORD-948150",
+              customer_name: "Neha Sundaram",
+              customer_email: "neha.sun@gmail.com",
+              customer_phone: "+91 94441 88990",
+              shipping_address: "18, 4th Cross, Indiranagar, Bengaluru, Karnataka - 560038",
+              pincode: "560038",
+              delivery_mode: "standard_courier",
+              items: [
+                { name: "Bespoke Memory Photo Collage Cushion", quantity: 2, size: "16x16 inch", color: "Off-White", price: 699 },
+              ],
+              subtotal: 1398,
+              shipping_fee: 0,
+              grand_total: 1398,
+              payment_method: "razorpay",
+              payment_status: "paid",
+              status: "delivered",
+              courier_name: "Delhivery Surface",
+              tracking_id: "DLH-9921827",
+              placed_at: new Date(Date.now() - 86400000 * 2).toISOString(),
+            },
+          ];
+          setOrders(demoOrders);
+          localStorage.setItem("rooh_orders", JSON.stringify(demoOrders));
+        }
+      } catch (e) {
+        console.error(e);
       }
-    } catch (e) {
-      console.error(e);
-    }
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   const saveOrders = (updated: Order[]) => {
@@ -162,6 +179,11 @@ export default function AdminOrdersPage() {
     } catch (e) {
       console.error(e);
     }
+  };
+
+  const notifyFeedback = (msg: string) => {
+    setActionFeedback(msg);
+    setTimeout(() => setActionFeedback(null), 4000);
   };
 
   const handleUpdateStatus = (orderId: string, newStatus: Order["status"]) => {
@@ -185,7 +207,158 @@ export default function AdminOrdersPage() {
         tracking_id: trackingInput.trim() || selectedOrder.tracking_id,
       });
     }
-    setIsUpdatingStatus(false);
+  };
+
+  const handleAutoBookPorter = async (order: Order) => {
+    setIsBookingPorter(true);
+    try {
+      const pin = extractPincode(order);
+      const res = await fetch("/api/shipping/porter/book", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: order.id,
+          customerName: order.customer_name,
+          customerPhone: order.customer_phone,
+          shippingAddress: order.shipping_address,
+          pincode: pin,
+          itemsSummary: order.items?.map((i) => `${i.name} x${i.quantity}`).join(", "),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.booking) {
+        notifyFeedback(data.error || "Porter dispatch failed.");
+        return;
+      }
+
+      const booking: PorterBookingRecord = data.booking;
+      const updated = orders.map((o) =>
+        o.id === order.id
+          ? {
+              ...o,
+              status: "shipped" as const,
+              courier_name: booking.carrierName,
+              tracking_id: booking.porterOrderId,
+              delivery_mode: "porter_hyperlocal" as const,
+              porter_booking: booking,
+            }
+          : o
+      );
+      saveOrders(updated);
+      setCourierInput(booking.carrierName);
+      setTrackingInput(booking.porterOrderId);
+      setSelectedOrder((prev) =>
+        prev && prev.id === order.id
+          ? {
+              ...prev,
+              status: "shipped",
+              courier_name: booking.carrierName,
+              tracking_id: booking.porterOrderId,
+              delivery_mode: "porter_hyperlocal",
+              porter_booking: booking,
+            }
+          : prev
+      );
+      notifyFeedback(`Order ready! Porter booked (${booking.porterOrderId}).`);
+    } catch {
+      notifyFeedback("Network error while booking Porter.");
+    } finally {
+      setIsBookingPorter(false);
+    }
+  };
+
+  const handlePorterStatusStep = async (
+    order: Order,
+    nextStatus: PorterTrackingStatus
+  ) => {
+    if (!order.porter_booking) return;
+    const meta = getPorterStatusMeta(nextStatus);
+    const updatedBooking: PorterBookingRecord = {
+      ...order.porter_booking,
+      status: nextStatus,
+      statusLabel: meta.label,
+      progressPercent: meta.defaultProgress,
+      riderPoint: interpolateRiderPoint(
+        order.porter_booking.pickupPoint,
+        order.porter_booking.dropPoint,
+        meta.defaultProgress
+      ),
+      etaMins:
+        nextStatus === "delivered"
+          ? 0
+          : Math.max(5, Math.round(((100 - meta.defaultProgress) / 100) * 35)),
+      updatedAt: new Date().toISOString(),
+      events: [
+        {
+          status: nextStatus,
+          label: meta.label,
+          timestamp: new Date().toISOString(),
+        },
+        ...(order.porter_booking.events || []).filter((e) => e.status !== nextStatus),
+      ],
+    };
+
+    try {
+      await fetch("/api/shipping/porter/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: order.id,
+          status: nextStatus,
+          progressPercent: meta.defaultProgress,
+        }),
+      });
+    } catch {
+      // Local order persistence continues
+    }
+
+    const mappedOrderStatus: Order["status"] =
+      nextStatus === "delivered" ? "delivered" : "shipped";
+    const updated = orders.map((o) =>
+      o.id === order.id
+        ? { ...o, status: mappedOrderStatus, porter_booking: updatedBooking }
+        : o
+    );
+    saveOrders(updated);
+    setSelectedOrder((prev) =>
+      prev && prev.id === order.id
+        ? { ...prev, status: mappedOrderStatus, porter_booking: updatedBooking }
+        : prev
+    );
+    notifyFeedback(`Live tracking updated: ${meta.label}`);
+  };
+
+  const handleSendWhatsAppTracking = async (order: Order) => {
+    setIsSendingWa(true);
+    const trackUrl = `${window.location.origin}/track-order?orderId=${order.id}`;
+    const msg = `Namaste ${order.customer_name}! Your Rooh Vastr order ${order.id} is ready & dispatched via ${
+      order.courier_name || "Porter Hyperlocal"
+    } (${order.tracking_id || "Live Tracking"}). Track live rider location here: ${trackUrl}`;
+    try {
+      const res = await fetch("/api/admin/whatsapp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: order.customer_phone,
+          message: msg,
+        }),
+      });
+      if (res.ok) {
+        notifyFeedback("Tracking link sent via WhatsApp bot!");
+      } else {
+        window.open(
+          `https://wa.me/${order.customer_phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(msg)}`,
+          "_blank"
+        );
+      }
+    } catch {
+      window.open(
+        `https://wa.me/${order.customer_phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(msg)}`,
+        "_blank"
+      );
+    } finally {
+      setIsSendingWa(false);
+    }
   };
 
   const handleUpdatePayment = (orderId: string, newPaymentStatus: Order["payment_status"]) => {
@@ -494,6 +667,114 @@ export default function AdminOrdersPage() {
                   </span>
                 </div>
               </div>
+            </div>
+
+            {/* Porter Hyperlocal NCR Auto-Dispatch Panel */}
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                    <Bike className="w-4 h-4 text-emerald-700" />
+                    <span>Porter Delhi NCR Auto-Dispatch</span>
+                    {isDelhiNcrPincode(extractPincode(selectedOrder)) ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-bold">
+                        NCR Eligible ({extractPincode(selectedOrder)})
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-stone-200 text-stone-700 text-[9px] font-bold">
+                        Non-NCR Pin
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-emerald-800/80 mt-0.5">
+                    Click &quot;Order Ready → Auto-Book Porter&quot; to dispatch a 2-Wheeler rider and enable customer live map tracking.
+                  </p>
+                </div>
+
+                {!selectedOrder.porter_booking && (
+                  <button
+                    type="button"
+                    disabled={isBookingPorter || !isDelhiNcrPincode(extractPincode(selectedOrder))}
+                    onClick={() => handleAutoBookPorter(selectedOrder)}
+                    className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-stone-300 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Bike className="w-3.5 h-3.5" />
+                    <span>
+                      {isBookingPorter ? "Booking Porter..." : "Order Ready → Auto-Book Porter"}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {actionFeedback && (
+                <div className="px-3 py-2 rounded-xl bg-white border border-emerald-300 text-xs font-bold text-emerald-800">
+                  {actionFeedback}
+                </div>
+              )}
+
+              {selectedOrder.porter_booking && (
+                <div className="bg-white rounded-xl border border-emerald-200 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span className="font-mono font-bold text-[#6D1835]">
+                        {selectedOrder.porter_booking.porterOrderId}
+                      </span>{" "}
+                      • <span className="font-semibold">{selectedOrder.porter_booking.statusLabel}</span>
+                      <div className="text-[11px] text-stone-500">
+                        Rider: {selectedOrder.porter_booking.riderName} ({selectedOrder.porter_booking.riderVehicle}) •{" "}
+                        Progress: {selectedOrder.porter_booking.progressPercent}%
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Link
+                        href={`/track-order?orderId=${selectedOrder.id}`}
+                        target="_blank"
+                        className="px-3 py-1.5 rounded-lg bg-[#6D1835]/10 hover:bg-[#6D1835] text-[#6D1835] hover:text-white text-[11px] font-bold flex items-center gap-1 transition-colors"
+                      >
+                        <Navigation className="w-3 h-3" /> Open Customer Live Map
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => handleSendWhatsAppTracking(selectedOrder)}
+                        disabled={isSendingWa}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3 h-3" />
+                        <span>{isSendingWa ? "Sending..." : "WhatsApp Track Link"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Live Rider Stepper Controls */}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-100">
+                    <span className="text-[10px] font-bold text-stone-500 uppercase mr-1">
+                      Sync Live Step:
+                    </span>
+                    {(
+                      [
+                        { id: "driver_assigned", label: "Driver Assigned" },
+                        { id: "order_picked_up", label: "Picked Up" },
+                        { id: "on_the_way", label: "On The Way" },
+                        { id: "delivered", label: "Delivered" },
+                      ] as const
+                    ).map((step) => (
+                      <button
+                        key={step.id}
+                        type="button"
+                        onClick={() => handlePorterStatusStep(selectedOrder, step.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer transition-colors ${
+                          selectedOrder.porter_booking?.status === step.id
+                            ? "bg-emerald-600 text-white"
+                            : "bg-stone-100 hover:bg-emerald-100 text-stone-700"
+                        }`}
+                      >
+                        {step.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Status & Courier Update Section */}

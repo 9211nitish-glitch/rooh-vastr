@@ -5,6 +5,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Product, Review } from "@/lib/types";
+import { getSingleVsBundleOptions } from "@/lib/pricing/bundle";
+import { isDelhiNcrPincode } from "@/lib/shipping/porter";
 import { useCart } from "@/lib/context/CartContext";
 import { useWishlist } from "@/lib/context/WishlistContext";
 import { formatPrice } from "@/lib/utils";
@@ -764,6 +766,68 @@ export default function ProductDetailClient({
               )}
             </div>
 
+            {/* Single vs Bundle Dynamic Discount Selector */}
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-[#242124]">
+                  Single vs Bundle Savings
+                </span>
+                <span className="text-[11px] font-bold text-emerald-700">
+                  Save up to 20% on Bundles
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {getSingleVsBundleOptions(price).map((opt) => {
+                  const isActiveTier =
+                    opt.qty === 1
+                      ? quantity === 1
+                      : opt.qty === 2
+                      ? quantity === 2
+                      : opt.qty === 3
+                      ? quantity >= 3 && quantity < 5
+                      : quantity >= 5;
+                  return (
+                    <button
+                      key={opt.qty}
+                      type="button"
+                      onClick={() => setQuantity(opt.qty)}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        isActiveTier
+                          ? "border-2 border-[#5B132B] bg-[#FDEEE9]/70 shadow-xs"
+                          : "border-[#EAE0D5] bg-white hover:border-[#5B132B]/50"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-bold text-[#242124]">
+                          {opt.title}
+                        </span>
+                        {opt.discountPercent > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold">
+                            {opt.discountPercent}% OFF
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 flex items-baseline gap-1.5">
+                        <span className="text-xs font-bold text-[#5B132B]">
+                          ₹{opt.bundleTotal.toLocaleString("en-IN")}
+                        </span>
+                        {opt.savings > 0 && (
+                          <span className="text-[10px] text-gray-400 line-through">
+                            ₹{opt.regularTotal.toLocaleString("en-IN")}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[9px] text-gray-500 mt-0.5">
+                        {opt.savings > 0
+                          ? `₹${opt.perUnitEffective}/pc • Save ₹${opt.savings}`
+                          : "Standard single price"}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Quantity Stepper & Dual CTA Buttons */}
             <div className="flex items-center gap-3 pt-2">
               {/* Stepper */}
@@ -815,7 +879,9 @@ export default function ProductDetailClient({
                 <div>
                   <span className="font-bold text-gray-800">Delivery Information</span>
                   <div className="text-[11px] text-gray-500 mt-0.5">
-                    Estimated delivery: 3-5 business days • Free delivery on orders above ₹499
+                    {isDelhiNcrPincode(pincode)
+                      ? "Same-Day Porter Hyperlocal NCR eligible • Exact fare calculated at checkout"
+                      : "Estimated delivery: 3-5 business days • Free delivery on orders above ₹999"}
                   </div>
                 </div>
               </div>
