@@ -5,15 +5,13 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
-  Package,
   Truck,
   MessageCircle,
-  ArrowRight,
-  MapPin,
-  Calendar,
-  Sparkles,
+  AlertCircle,
+  RefreshCw,
 } from "lucide-react";
 import { formatPrice } from "@/lib/utils";
+import { useCart } from "@/lib/context/CartContext";
 
 interface StoredOrder {
   id: string;
@@ -32,6 +30,7 @@ interface StoredOrder {
   grand_total: number;
   payment_method: string;
   payment_status: string;
+  payment_transaction_id?: string;
   status: string;
   placed_at: string;
 }
@@ -39,44 +38,160 @@ interface StoredOrder {
 function OrderSuccessContent() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get("orderId") || "RV-ORD-928194";
+  const gateway = searchParams.get("gateway") || "";
+  const { clearCart } = useCart();
   const [order, setOrder] = useState<StoredOrder | null>(null);
+  const [gatewayState, setGatewayState] = useState<"VERIFYING" | "COMPLETED" | "FAILED" | "NONE">(
+    gateway === "phonepe" ? "VERIFYING" : "NONE"
+  );
+  const [transactionId, setTransactionId] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const orders = JSON.parse(localStorage.getItem("rooh_orders") || "[]");
-      const found = orders.find((o: StoredOrder) => o.id === orderId);
-      if (found) {
-        setOrder(found);
+    let cancelled = false;
+
+    const loadAndVerify = async () => {
+      let currentOrders: StoredOrder[] = [];
+      try {
+        currentOrders = JSON.parse(localStorage.getItem("rooh_orders") || "[]");
+        const found = currentOrders.find((o: StoredOrder) => o.id === orderId);
+        if (found && !cancelled) {
+          setOrder(found);
+          if (found.payment_transaction_id) {
+            setTransactionId(found.payment_transaction_id);
+          }
+        }
+      } catch (e) {
+        console.error(e);
       }
-    } catch (e) {
-      console.error(e);
-    }
-  }, [orderId]);
+
+      if (gateway === "phonepe") {
+        try {
+          const res = await fetch(
+            `/api/payments/phonepe/status?orderId=${encodeURIComponent(orderId)}`
+          );
+          const data = await res.json();
+          const verifiedState = String(data?.payment?.state || "PENDING").toUpperCase();
+          if (!cancelled) {
+            if (verifiedState === "COMPLETED") {
+              setGatewayState("COMPLETED");
+              const txId = data.payment?.transactionId || data.payment?.phonepeOrderId || null;
+              setTransactionId(txId);
+              clearCart();
+
+              const updated = currentOrders.map((o) =>
+                o.id === orderId
+                  ? {
+                      ...o,
+                      payment_status: "paid",
+                      payment_transaction_id: txId || o.payment_transaction_id,
+                    }
+                  : o
+              );
+              try {
+                localStorage.setItem("rooh_orders", JSON.stringify(updated));
+              } catch {
+                // ignore storage write error
+              }
+              const updatedFound = updated.find((o) => o.id === orderId);
+              if (updatedFound) setOrder(updatedFound);
+            } else if (verifiedState === "FAILED") {
+              setGatewayState("FAILED");
+              const updated = currentOrders.map((o) =>
+                o.id === orderId ? { ...o, payment_status: "failed" } : o
+              );
+              try {
+                localStorage.setItem("rooh_orders", JSON.stringify(updated));
+              } catch {
+                // ignore
+              }
+            } else {
+              setGatewayState("VERIFYING");
+            }
+          }
+        } catch {
+          if (!cancelled) setGatewayState("FAILED");
+        }
+      }
+    };
+
+    const t = setTimeout(() => {
+      void loadAndVerify();
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [orderId, gateway, clearCart]);
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] py-12 md:py-20">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        {/* Success Card Header */}
+        {/* Success / Status Card Header */}
         <div className="bg-white rounded-3xl p-8 sm:p-12 text-center border border-stone-200/80 shadow-xs space-y-4">
-          <div className="w-20 h-20 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
-            <CheckCircle2 className="w-12 h-12" />
-          </div>
+          {gatewayState === "FAILED" ? (
+            <>
+              <div className="w-20 h-20 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
+                <AlertCircle className="w-12 h-12" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs uppercase tracking-widest text-rose-600 font-bold">
+                  PhonePe Payment Not Completed
+                </p>
+                <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#242124]">
+                  Payment Failed or Cancelled
+                </h1>
+                <p className="text-xs sm:text-sm text-stone-500 max-w-lg mx-auto leading-relaxed pt-1">
+                  Your shopping bag is still saved safely. You can retry PhonePe UPI payment or choose Cash on Delivery.
+                </p>
+              </div>
+              <div className="pt-2 flex justify-center gap-3">
+                <Link
+                  href="/checkout"
+                  className="py-3 px-6 rounded-2xl bg-[#6D1835] hover:bg-[#521327] text-white font-bold text-xs shadow-md"
+                >
+                  Retry Checkout
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="w-20 h-20 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
+                {gatewayState === "VERIFYING" ? (
+                  <RefreshCw className="w-10 h-10 animate-spin text-[#5F259F]" />
+                ) : (
+                  <CheckCircle2 className="w-12 h-12" />
+                )}
+              </div>
 
-          <div className="space-y-1">
-            <p className="text-xs uppercase tracking-widest text-[#6D1835] font-bold">
-              Order Confirmed & Secured
-            </p>
-            <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#242124]">
-              Thank You for Your Order!
-            </h1>
-            <p className="text-xs sm:text-sm text-stone-500 max-w-lg mx-auto leading-relaxed pt-1">
-              Your garments are being prepared with care in our Jaipur & Surat studios. Wear your story, gift your feelings.
-            </p>
-          </div>
+              <div className="space-y-1">
+                <p className="text-xs uppercase tracking-widest text-[#6D1835] font-bold">
+                  {gatewayState === "VERIFYING"
+                    ? "Verifying PhonePe Transaction..."
+                    : gatewayState === "COMPLETED"
+                    ? "Payment Verified via PhonePe PG"
+                    : "Order Confirmed & Secured"}
+                </p>
+                <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#242124]">
+                  Thank You for Your Order!
+                </h1>
+                <p className="text-xs sm:text-sm text-stone-500 max-w-lg mx-auto leading-relaxed pt-1">
+                  Your garments are being prepared with care in our studio. Wear your story, gift your feelings.
+                </p>
+              </div>
+            </>
+          )}
 
-          <div className="p-4 bg-stone-50 border border-stone-200 rounded-2xl max-w-sm mx-auto flex items-center justify-between">
-            <span className="text-xs text-stone-500">Order Reference:</span>
-            <span className="font-mono text-sm font-bold text-[#6D1835]">{orderId}</span>
+          <div className="p-4 bg-stone-50 border border-stone-200 rounded-2xl max-w-sm mx-auto space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-stone-500">Order Reference:</span>
+              <span className="font-mono text-sm font-bold text-[#6D1835]">{orderId}</span>
+            </div>
+            {transactionId && (
+              <div className="flex items-center justify-between text-[11px] pt-1 border-t border-stone-200">
+                <span className="text-stone-500">PhonePe Txn ID:</span>
+                <span className="font-mono font-bold text-[#5F259F]">{transactionId}</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -109,7 +224,11 @@ function OrderSuccessContent() {
               <div className="flex justify-between">
                 <span>Payment Method:</span>
                 <span className="font-semibold uppercase text-[#6D1835]">
-                  {order.payment_method === "cod" ? "Cash on Delivery" : "Online Prepaid (Razorpay)"}
+                  {order.payment_method === "cod"
+                    ? "Cash on Delivery"
+                    : order.payment_method === "phonepe"
+                    ? "PhonePe Payment Gateway"
+                    : "Online Prepaid"}
                 </span>
               </div>
               <div className="flex justify-between text-sm font-bold text-[#242124] pt-2 border-t border-stone-100">

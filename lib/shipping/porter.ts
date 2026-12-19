@@ -261,12 +261,14 @@ export function buildEstimatedNcrQuote(
 export interface DeliveryRuleConfig {
   enabled: boolean;
   absorbLimitInr: number;
+  minOrderForFreeInr: number;
   nonNcrFreeAboveInr: number;
 }
 
 export const DEFAULT_DELIVERY_RULE: DeliveryRuleConfig = {
   enabled: true,
   absorbLimitInr: 100,
+  minOrderForFreeInr: 500,
   nonNcrFreeAboveInr: 999,
 };
 
@@ -284,6 +286,10 @@ export function getDeliveryRuleConfig(): DeliveryRuleConfig {
         typeof parsed.absorbLimitInr === "number" && parsed.absorbLimitInr >= 0
           ? parsed.absorbLimitInr
           : 100,
+      minOrderForFreeInr:
+        typeof parsed.minOrderForFreeInr === "number" && parsed.minOrderForFreeInr >= 0
+          ? parsed.minOrderForFreeInr
+          : 500,
       nonNcrFreeAboveInr:
         typeof parsed.nonNcrFreeAboveInr === "number" && parsed.nonNcrFreeAboveInr >= 0
           ? parsed.nonNcrFreeAboveInr
@@ -329,12 +335,23 @@ export function applyDeliveryAbsorptionRule(
     };
   }
 
-  if (config.enabled && actualFareInr <= config.absorbLimitInr) {
+  const meetsMinOrder = orderSubtotal >= config.minOrderForFreeInr;
+  if (config.enabled && meetsMinOrder && actualFareInr <= config.absorbLimitInr) {
     return {
       customerPaysInr: 0,
       storeBearsInr: actualFareInr,
       absorbedByStore: true,
-      ruleSummary: `Free for customer (Porter ₹${actualFareInr} ≤ ₹${config.absorbLimitInr} covered by Rooh Vastr)`,
+      ruleSummary: `Free for customer (Order ≥ ₹${config.minOrderForFreeInr} & Porter ₹${actualFareInr} ≤ ₹${config.absorbLimitInr} covered by Rooh Vastr)`,
+    };
+  }
+
+  if (config.enabled && !meetsMinOrder && actualFareInr <= config.absorbLimitInr) {
+    const needed = Math.max(0, config.minOrderForFreeInr - orderSubtotal);
+    return {
+      customerPaysInr: actualFareInr,
+      storeBearsInr: 0,
+      absorbedByStore: false,
+      ruleSummary: `Shop ₹${needed} more (min ₹${config.minOrderForFreeInr}) to unlock FREE Porter delivery (₹${actualFareInr} value)`,
     };
   }
 

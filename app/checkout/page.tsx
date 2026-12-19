@@ -64,9 +64,10 @@ export default function CheckoutPage() {
     };
   }, []);
 
-  // Payment method: "razorpay" | "cod"
-  const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cod">("razorpay");
+  // Payment method: "phonepe" | "cod"
+  const [paymentMethod, setPaymentMethod] = useState<"phonepe" | "cod">("phonepe");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   useEffect(() => {
     const cleanPin = pincode.trim();
@@ -119,7 +120,7 @@ export default function CheckoutPage() {
   const shippingFee = absorption ? absorption.customerPaysInr : fallbackShippingFee;
   const grandTotal = subtotal + shippingFee;
 
-  const handlePlaceOrder = (e: React.FormEvent) => {
+  const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName || !phone || !addressLine || !city || !pincode) {
       alert("Please fill in all mandatory shipping address fields.");
@@ -127,6 +128,7 @@ export default function CheckoutPage() {
     }
 
     setIsProcessing(true);
+    setPaymentError(null);
 
     const generatedOrderId = generateRoohOrderId();
 
@@ -158,7 +160,7 @@ export default function CheckoutPage() {
       porter_quote: deliveryQuote || null,
       grand_total: grandTotal,
       payment_method: paymentMethod,
-      payment_status: paymentMethod === "razorpay" ? "paid" : "pending_cod",
+      payment_status: paymentMethod === "phonepe" ? "pending_verification" : "pending_cod",
       status: "confirmed",
       order_notes: orderNotes,
       placed_at: new Date().toISOString(),
@@ -173,11 +175,46 @@ export default function CheckoutPage() {
       console.error(err);
     }
 
+    if (paymentMethod === "phonepe") {
+      try {
+        const redirectUrl = `${window.location.origin}/order-success?orderId=${generatedOrderId}&gateway=phonepe`;
+        const res = await fetch("/api/payments/phonepe/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: generatedOrderId,
+            amountInr: grandTotal,
+            redirectUrl,
+            customerName: fullName,
+            customerPhone: phone,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success || !data.redirectUrl) {
+          setPaymentError(data.error || "Unable to initiate PhonePe payment.");
+          setIsProcessing(false);
+          return;
+        }
+
+        if (String(data.redirectUrl).startsWith("http")) {
+          window.location.assign(String(data.redirectUrl));
+        } else {
+          router.push(String(data.redirectUrl));
+        }
+        return;
+      } catch {
+        setPaymentError("Network error while connecting to PhonePe Gateway.");
+        setIsProcessing(false);
+        return;
+      }
+    }
+
     setTimeout(() => {
       clearCart();
       setIsProcessing(false);
       router.push(`/order-success?orderId=${generatedOrderId}`);
-    }, 1200);
+    }, 800);
   };
 
   if (items.length === 0) {
@@ -432,36 +469,42 @@ export default function CheckoutPage() {
               </h2>
 
               <div className="space-y-3">
-                {/* Razorpay Online */}
+                {/* PhonePe Payment Gateway Online */}
                 <label
-                  onClick={() => setPaymentMethod("razorpay")}
+                  onClick={() => setPaymentMethod("phonepe")}
                   className={`flex items-start gap-3.5 p-4 rounded-2xl border-2 cursor-pointer transition-all ${
-                    paymentMethod === "razorpay"
-                      ? "border-[#6D1835] bg-[#6D1835]/5 ring-1 ring-[#6D1835]"
+                    paymentMethod === "phonepe"
+                      ? "border-[#5F259F] bg-[#5F259F]/5 ring-1 ring-[#5F259F]"
                       : "border-stone-200 hover:border-stone-300"
                   }`}
                 >
                   <input
                     type="radio"
                     name="payment"
-                    checked={paymentMethod === "razorpay"}
-                    onChange={() => setPaymentMethod("razorpay")}
-                    className="mt-1 accent-[#6D1835]"
+                    checked={paymentMethod === "phonepe"}
+                    onChange={() => setPaymentMethod("phonepe")}
+                    className="mt-1 accent-[#5F259F]"
                   />
                   <div className="flex-1 space-y-1">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[#242124] flex items-center gap-1.5">
-                        <CreditCard className="w-4 h-4 text-[#6D1835]" /> Instant Online Payment (Razorpay)
+                        <CreditCard className="w-4 h-4 text-[#5F259F]" /> PhonePe Payment Gateway (UPI / Cards / NetBanking)
                       </span>
-                      <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">
+                      <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full shrink-0">
                         Recommended
                       </span>
                     </div>
                     <p className="text-[11px] text-stone-500">
-                      UPI (Google Pay, PhonePe, Paytm, BHIM), Credit/Debit Cards, NetBanking. 100% Secure & Fast Dispatch.
+                      Instant UPI QR (PhonePe, GPay, Paytm, BHIM), Debit/Credit Cards &amp; NetBanking with instant auto-confirmation.
                     </p>
                   </div>
                 </label>
+
+                {paymentError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                    {paymentError}
+                  </div>
+                )}
 
                 {/* Cash on Delivery */}
                 <label

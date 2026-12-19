@@ -47,8 +47,8 @@ interface Order {
   actual_porter_fare?: number;
   store_absorbed_shipping?: number;
   grand_total: number;
-  payment_method: "razorpay" | "cod";
-  payment_status: "paid" | "pending_cod" | "refunded" | "failed";
+  payment_method: "phonepe" | "razorpay" | "cod";
+  payment_status: "paid" | "pending_cod" | "pending_verification" | "refunded" | "failed";
   status: "confirmed" | "processing" | "shipped" | "delivered" | "cancelled";
   placed_at: string;
   pincode?: string;
@@ -453,7 +453,7 @@ export default function AdminOrdersPage() {
               </h2>
             </div>
             <p className="text-xs text-stone-500">
-              Jab Porter delivery fare threshold (₹{deliveryRule.absorbLimitInr}) se kam/barabar hoga to customer ko <strong>FREE</strong> milega (Rooh Vastr bear karega); isse upar customer pay karega.
+              Jab order kam se kam <strong>₹{deliveryRule.minOrderForFreeInr}</strong> ka ho aur Porter fare <strong>₹{deliveryRule.absorbLimitInr}</strong> se kam/barabar ho to customer ko <strong>FREE</strong> milega (Rooh Vastr bear karega); isse upar customer pay karega.
             </p>
           </div>
 
@@ -481,6 +481,23 @@ export default function AdminOrdersPage() {
                   setDeliveryRule((prev) => ({
                     ...prev,
                     absorbLimitInr: Math.max(0, Number(e.target.value) || 0),
+                  }))
+                }
+                className="w-16 text-xs font-bold text-[#6D1835] bg-white px-2 py-1 rounded-lg border border-stone-300 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 bg-[#FAF7F2] px-3 py-1.5 rounded-xl border border-stone-200">
+              <span className="text-xs font-bold text-stone-600">Min Order ₹</span>
+              <input
+                type="number"
+                min={0}
+                max={10000}
+                value={deliveryRule.minOrderForFreeInr}
+                onChange={(e) =>
+                  setDeliveryRule((prev) => ({
+                    ...prev,
+                    minOrderForFreeInr: Math.max(0, Number(e.target.value) || 0),
                   }))
                 }
                 className="w-16 text-xs font-bold text-[#6D1835] bg-white px-2 py-1 rounded-lg border border-stone-300 focus:outline-none"
@@ -602,12 +619,16 @@ export default function AdminOrdersPage() {
                       <div className="flex flex-col gap-1">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider w-fit ${
-                            order.payment_method === "razorpay"
+                            order.payment_method !== "cod"
                               ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                               : "bg-stone-100 text-stone-700 border border-stone-200"
                           }`}
                         >
-                          {order.payment_method === "razorpay" ? "Prepaid" : "COD"}
+                          {order.payment_method === "phonepe"
+                            ? "PhonePe PG"
+                            : order.payment_method === "razorpay"
+                            ? "Prepaid"
+                            : "COD"}
                         </span>
                         <span
                           className={`text-[10px] font-semibold capitalize ${
