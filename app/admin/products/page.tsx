@@ -139,9 +139,11 @@ export default function AdminProductsPage() {
     };
 
     window.addEventListener("rooh_products_updated", handleSync);
+    window.addEventListener("storage", handleSync);
     return () => {
       clearTimeout(syncTimer);
       window.removeEventListener("rooh_products_updated", handleSync);
+      window.removeEventListener("storage", handleSync);
     };
   }, []);
 
@@ -310,6 +312,18 @@ export default function AdminProductsPage() {
     }
   };
 
+  const handleDeleteAllProducts = () => {
+    if (
+      products.length > 0 &&
+      confirm(
+        `Are you sure you want to delete ALL ${products.length} products? Your catalog will remain empty until you add new products or reset to defaults.`
+      )
+    ) {
+      persistProducts([]);
+      showToast("All products deleted permanently.");
+    }
+  };
+
   const handleResetToDefaults = () => {
     if (
       confirm(
@@ -472,6 +486,17 @@ export default function AdminProductsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {products.length > 0 && (
+            <button
+              type="button"
+              onClick={handleDeleteAllProducts}
+              className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-2xl transition-all flex items-center gap-1.5 cursor-pointer"
+              title="Remove all products from catalog"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Delete All
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleResetToDefaults}

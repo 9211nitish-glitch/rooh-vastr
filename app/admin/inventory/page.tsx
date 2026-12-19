@@ -1,23 +1,14 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import Link from "next/link";
 import {
   Boxes,
   Search,
-  Filter,
   AlertTriangle,
   CheckCircle2,
   XCircle,
-  Plus,
-  Minus,
-  Save,
-  ArrowRight,
-  TrendingDown,
-  RefreshCw,
-  Package,
 } from "lucide-react";
-import { SEED_PRODUCTS } from "@/lib/data/store-data";
+import { SEED_PRODUCTS, getStoredProducts, saveStoredProducts } from "@/lib/data/store-data";
 import { Product } from "@/lib/types";
 import { formatPrice } from "@/lib/utils";
 
@@ -28,24 +19,28 @@ export default function AdminInventoryPage() {
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("rooh_products");
-      if (stored) {
-        setProducts(JSON.parse(stored));
-      } else {
+    const load = () => {
+      try {
+        setProducts(getStoredProducts());
+      } catch (e) {
+        console.error(e);
         setProducts(SEED_PRODUCTS);
-        localStorage.setItem("rooh_products", JSON.stringify(SEED_PRODUCTS));
       }
-    } catch (e) {
-      console.error(e);
-      setProducts(SEED_PRODUCTS);
-    }
+    };
+    const t = setTimeout(load, 0);
+    window.addEventListener("rooh_products_updated", load);
+    window.addEventListener("storage", load);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("rooh_products_updated", load);
+      window.removeEventListener("storage", load);
+    };
   }, []);
 
   const saveProducts = (prods: Product[]) => {
     setProducts(prods);
     try {
-      localStorage.setItem("rooh_products", JSON.stringify(prods));
+      saveStoredProducts(prods);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2000);
     } catch (e) {
@@ -177,15 +172,15 @@ export default function AdminInventoryPage() {
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 rounded-2xl border border-stone-200/90 shadow-xs flex flex-col sm:flex-row gap-4 items-center justify-between">
         <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto">
-          {[
+          {([
             { id: "all", label: "All Items", count: products.length },
             { id: "low", label: "Low Stock", count: lowStockCount },
             { id: "out", label: "Out of Stock", count: outOfStockCount },
             { id: "normal", label: "Healthy Stock", count: products.length - lowStockCount - outOfStockCount },
-          ].map((tab) => (
+          ] as const).map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setStockFilter(tab.id as any)}
+              onClick={() => setStockFilter(tab.id)}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
                 stockFilter === tab.id
                   ? "bg-[#6D1835] text-white shadow-xs"

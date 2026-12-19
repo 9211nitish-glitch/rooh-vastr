@@ -1056,9 +1056,9 @@ export function getStoredProducts(): Product[] {
   if (typeof window === "undefined") return initialProducts;
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
-    if (!raw) return initialProducts;
+    if (raw === null) return initialProducts;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : initialProducts;
+    return Array.isArray(parsed) ? parsed : initialProducts;
   } catch {
     return initialProducts;
   }
@@ -1078,9 +1078,9 @@ export function getStoredCategories(): Category[] {
   if (typeof window === "undefined") return initialCategories;
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.CATEGORIES);
-    if (!raw) return initialCategories;
+    if (raw === null) return initialCategories;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : initialCategories;
+    return Array.isArray(parsed) ? parsed : initialCategories;
   } catch {
     return initialCategories;
   }

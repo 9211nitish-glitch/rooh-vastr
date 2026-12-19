@@ -19,18 +19,17 @@ export default function BestsellingProductsSection({ products: initialProducts }
     const syncProducts = () => {
       try {
         const stored = getStoredProducts();
-        if (stored && stored.length > 0) {
-          setProductList(stored as unknown as Product[]);
-        }
+        setProductList(stored as unknown as Product[]);
       } catch (e) {
         console.error("Failed to sync bestsellers:", e);
       }
     };
-    syncProducts();
+    const t = setTimeout(syncProducts, 0);
 
     window.addEventListener("rooh_products_updated", syncProducts);
     window.addEventListener("storage", syncProducts);
     return () => {
+      clearTimeout(t);
       window.removeEventListener("rooh_products_updated", syncProducts);
       window.removeEventListener("storage", syncProducts);
     };

@@ -170,19 +170,18 @@ function ShopCatalog() {
     const loadProducts = () => {
       try {
         const stored = getStoredProducts();
-        if (stored && stored.length > 0) {
-          setAllProducts(stored);
-        }
+        setAllProducts(stored);
       } catch (e) {
         console.error("Failed to load products in shop:", e);
       }
     };
-    loadProducts();
+    const t = setTimeout(loadProducts, 0);
 
     const handleUpdate = () => loadProducts();
     window.addEventListener("rooh_products_updated", handleUpdate);
     window.addEventListener("storage", handleUpdate);
     return () => {
+      clearTimeout(t);
       window.removeEventListener("rooh_products_updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
     };
