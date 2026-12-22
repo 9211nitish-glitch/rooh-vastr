@@ -27,7 +27,7 @@ export default function PorterLiveMap({
   isRefreshing = false,
 }: PorterLiveMapProps) {
   const [zoom, setZoom] = useState(1);
-  const [mapMode, setMapMode] = useState<"google" | "radar">("google");
+  const [mapMode, setMapMode] = useState<"radar" | "google">("radar");
 
   const projected = useMemo(() => {
     const pts = [booking.pickupPoint, booking.dropPoint, booking.riderPoint];
@@ -60,7 +60,7 @@ export default function PorterLiveMap({
   }, [booking]);
 
   const googleMapsDirectionsUrl = `https://www.google.com/maps/dir/?api=1&origin=${booking.pickupPoint.lat},${booking.pickupPoint.lng}&destination=${booking.dropPoint.lat},${booking.dropPoint.lng}&travelmode=two_wheeler`;
-  const googleMapsEmbedUrl = `https://maps.google.com/maps?saddr=${booking.pickupPoint.lat},${booking.pickupPoint.lng}&daddr=${booking.dropPoint.lat},${booking.dropPoint.lng}&output=embed`;
+  const googleMapsEmbedUrl = `https://maps.google.com/maps?q=${booking.dropPoint.lat},${booking.dropPoint.lng}&z=15&output=embed`;
 
   return (
     <div className="rounded-3xl border border-stone-200 bg-white overflow-hidden shadow-xs">
@@ -248,17 +248,6 @@ export default function PorterLiveMap({
           <div className="inline-flex rounded-xl bg-white/95 border border-stone-200 shadow-sm p-0.5 text-[10px] font-bold">
             <button
               type="button"
-              onClick={() => setMapMode("google")}
-              className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                mapMode === "google"
-                  ? "bg-[#6D1835] text-white"
-                  : "text-stone-600 hover:text-[#242124]"
-              }`}
-            >
-              Google Map
-            </button>
-            <button
-              type="button"
               onClick={() => setMapMode("radar")}
               className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
                 mapMode === "radar"
@@ -266,7 +255,18 @@ export default function PorterLiveMap({
                   : "text-stone-600 hover:text-[#242124]"
               }`}
             >
-              Rider Radar
+              Live Route Map
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapMode("google")}
+              className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                mapMode === "google"
+                  ? "bg-[#6D1835] text-white"
+                  : "text-stone-600 hover:text-[#242124]"
+              }`}
+            >
+              Google Map Pin
             </button>
           </div>
           {mapMode === "radar" && (

@@ -800,7 +800,7 @@ export default function ProductDetailClient({
                             {type.name}
                           </div>
                           <div className="text-[10px] text-gray-500 font-semibold mt-0.5">
-                            ₹{type.price}
+                            {formatMarketAmount(type.price)}
                           </div>
                         </button>
                       );
@@ -813,7 +813,7 @@ export default function ProductDetailClient({
               {isApparel && (
                 <div className="text-[10px] text-[#5B132B] bg-[#FDEEE9] p-2.5 rounded-xl font-medium flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span>High-definition Direct-to-Film (DTF) chest print • Free 3D WhatsApp preview before printing</span>
+                  <span>High-definition Direct-to-Film (DTF) print • Free 3D WhatsApp preview before printing</span>
                 </div>
               )}
             </div>
@@ -861,17 +861,36 @@ export default function ProductDetailClient({
                       </div>
                       <div className="mt-1 flex items-baseline gap-1.5">
                         <span className="text-xs font-bold text-[#5B132B]">
-                          ₹{opt.bundleTotal.toLocaleString("en-IN")}
+                          {formatMarketAmount(
+                            opt.bundleTotal,
+                            typeof product.international_price_usd === "number" &&
+                              product.international_price_usd > 0
+                              ? Math.max(
+                                  1,
+                                  Math.round(
+                                    product.international_price_usd *
+                                      opt.qty *
+                                      (1 - opt.discountPercent / 100)
+                                  )
+                                )
+                              : undefined
+                          )}
                         </span>
                         {opt.savings > 0 && (
                           <span className="text-[10px] text-gray-400 line-through">
-                            ₹{opt.regularTotal.toLocaleString("en-IN")}
+                            {formatMarketAmount(
+                              opt.regularTotal,
+                              typeof product.international_price_usd === "number" &&
+                                product.international_price_usd > 0
+                                ? Math.round(product.international_price_usd * opt.qty)
+                                : undefined
+                            )}
                           </span>
                         )}
                       </div>
                       <div className="text-[9px] text-gray-500 mt-0.5">
                         {opt.savings > 0
-                          ? `₹${opt.perUnitEffective}/pc • Save ₹${opt.savings}`
+                          ? `${formatMarketAmount(opt.perUnitEffective)}/pc • Save ${formatMarketAmount(opt.savings)}`
                           : "Standard single price"}
                       </div>
                     </button>
