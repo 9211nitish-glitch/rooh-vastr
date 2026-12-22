@@ -40,14 +40,29 @@ export async function POST(req: NextRequest) {
     }
 
     const rules = await getServerDeliveryRules();
-    const pickupOrigin: GeoPoint = {
-      lat: rules.pickupLat,
-      lng: rules.pickupLng,
-      label: rules.pickupLabel,
-      pincode: rules.pickupPincode,
-    };
+    const bodyPickup = body.pickupPoint as GeoPoint | undefined;
+    const pickupOrigin: GeoPoint =
+      bodyPickup && Number.isFinite(bodyPickup.lat) && Number.isFinite(bodyPickup.lng)
+        ? bodyPickup
+        : {
+            lat: rules.pickupLat,
+            lng: rules.pickupLng,
+            label: rules.pickupLabel,
+            pincode: rules.pickupPincode,
+          };
 
-    const dropPoint = resolveNcrDropPoint(pincode, city);
+    const bodyDrop = body.dropPoint as GeoPoint | undefined;
+    const dropPoint: GeoPoint =
+      bodyDrop && Number.isFinite(bodyDrop.lat) && Number.isFinite(bodyDrop.lng)
+        ? {
+            ...bodyDrop,
+            label: shippingAddress || bodyDrop.label,
+            pincode,
+          }
+        : {
+            ...resolveNcrDropPoint(pincode, city),
+            label: shippingAddress || resolveNcrDropPoint(pincode, city).label,
+          };
     const distanceKm = haversineKm(pickupOrigin, dropPoint);
     const estFare = Math.round(45 + Math.max(0, distanceKm - 2) * 11);
     const estEta = Math.round(25 + distanceKm * 2.4);

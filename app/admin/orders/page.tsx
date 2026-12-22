@@ -63,6 +63,7 @@ interface Order {
   pincode?: string;
   delivery_mode?: "porter_hyperlocal" | "standard_courier";
   courier_name?: string;
+  porter_quote?: PorterQuoteResult | null;
   tracking_id?: string;
   porter_booking?: PorterBookingRecord | null;
   order_notes?: string;
@@ -258,6 +259,8 @@ export default function AdminOrdersPage() {
           customerPhone: order.customer_phone,
           shippingAddress: order.shipping_address,
           pincode: pin,
+          pickupPoint: order.porter_quote?.pickupPoint,
+          dropPoint: order.porter_quote?.dropPoint,
           itemsSummary: order.items?.map((i) => `${i.name} x${i.quantity}`).join(", "),
         }),
       });

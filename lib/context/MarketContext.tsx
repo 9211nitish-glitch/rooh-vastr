@@ -14,6 +14,11 @@ interface MarketContextType {
   resetMarketToAuto: () => void;
   isProductVisibleInMarket: (product: { market_scope?: MarketScope }) => boolean;
   formatMarketAmount: (amountInr: number, customUsd?: number) => string;
+  formatMarketCompareAt: (
+    regularInr: number,
+    sellingInr: number,
+    customUsd?: number
+  ) => string;
 }
 
 const MarketContext = createContext<MarketContextType | undefined>(undefined);
@@ -110,6 +115,23 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
     [market]
   );
 
+  const formatMarketCompareAt = useCallback(
+    (regularInr: number, sellingInr: number, customUsd?: number) => {
+      if (market === "international") {
+        const saleUsd =
+          typeof customUsd === "number" && customUsd > 0
+            ? customUsd
+            : Math.max(1, Math.round((Number(sellingInr) || 0) / 84));
+        const ratio =
+          sellingInr > 0 && regularInr > sellingInr ? regularInr / sellingInr : 1.35;
+        const compareUsd = Math.max(saleUsd + 4, Math.round(saleUsd * ratio));
+        return `$${compareUsd.toLocaleString("en-US")}`;
+      }
+      return formatPrice(Number(regularInr) || 0);
+    },
+    [market]
+  );
+
   return (
     <MarketContext.Provider
       value={{
@@ -120,6 +142,7 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
         resetMarketToAuto,
         isProductVisibleInMarket,
         formatMarketAmount,
+        formatMarketCompareAt,
       }}
     >
       {children}

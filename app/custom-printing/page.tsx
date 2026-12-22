@@ -34,109 +34,82 @@ function WhatsAppIcon({ className = "w-4 h-4" }: { className?: string }) {
   );
 }
 
-// 8 Custom Printing Services
+// 5 Active Custom Printing Services
 const SERVICES = [
   {
     id: "tshirts",
-    title: "Custom T-Shirts",
-    tagline: "Your design. Your style.",
-    image: "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=600&q=80",
+    title: "Oversized Back-Print T-Shirts",
+    tagline: "Custom back art, blank front.",
+    image: "/images/products/tees/moon-child-halftone-tee/black-heavy.webp",
     badge: "Most Popular",
   },
   {
+    id: "collar-tshirts",
+    title: "Collar Polo T-Shirts",
+    tagline: "260 GSM crest embroidery.",
+    image: "/images/categories/collar-tshirt.webp",
+    badge: null,
+  },
+  {
     id: "mugs",
-    title: "Mugs & Cups",
-    tagline: "Print your memories.",
-    image: "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80",
+    title: "Sublimation Printed Mugs",
+    tagline: "Full-color ceramic prints.",
+    image: "/images/categories/printed-mug.webp",
     badge: "Trending",
   },
   {
-    id: "cushions",
-    title: "Cushions & Pillows",
-    tagline: "Soft gifts for big feelings.",
-    image: "https://images.unsplash.com/photo-1584100936595-c0654b55a2e2?auto=format&fit=crop&w=600&q=80",
-    badge: null,
-  },
-  {
     id: "keychains",
-    title: "Keychains",
-    tagline: "Small gifts. Big memories.",
-    image: "https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=600&q=80",
+    title: "Sublimation Keychains",
+    tagline: "Glossy custom photo prints.",
+    image: "/images/categories/sublimation-keychain.webp",
     badge: null,
   },
   {
-    id: "frames",
-    title: "Photo Frames",
-    tagline: "Frame your special moments.",
-    image: "https://images.unsplash.com/photo-1513519245088-0e12902e5a38?auto=format&fit=crop&w=600&q=80",
-    badge: null,
-  },
-  {
-    id: "phone-cases",
-    title: "Phone Cases",
-    tagline: "Carry your memories.",
-    image: "https://images.unsplash.com/photo-1586105251261-72a756497a11?auto=format&fit=crop&w=600&q=80",
-    badge: null,
-  },
-  {
-    id: "bottles",
-    title: "Bottles",
-    tagline: "Stay hydrated in style.",
-    image: "https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=600&q=80",
-    badge: null,
-  },
-  {
-    id: "corporate",
-    title: "Corporate Gifts",
-    tagline: "Bulk orders for teams.",
-    image: "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80",
-    badge: "Bulk Discounts",
+    id: "hoodies",
+    title: "DTF & Sublimation Hoodies",
+    tagline: "380 GSM bold back graphics.",
+    image: "/images/categories/printed-hoodie.webp",
+    badge: "Bestseller",
   },
 ];
 
-// 7 Custom Creations Showcase
+// Custom Creations Showcase
 const CREATIONS = [
   {
     id: 1,
-    title: "Couple T-Shirt",
-    caption: "Together Always ♡",
-    image: "https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?auto=format&fit=crop&w=600&q=80",
+    title: "Moon Child Back-Print Tee",
+    caption: "260 GSM Jet Black",
+    image: "/images/products/tees/moon-child-halftone-tee/black-heavy.webp",
   },
   {
     id: 2,
-    title: "Ceramic Photo Mug",
-    caption: "Together ♡",
-    image: "https://images.unsplash.com/photo-1517256064527-09c73fc73e38?auto=format&fit=crop&w=600&q=80",
+    title: "Cyberpunk Panther Hoodie",
+    caption: "380 GSM DTF Back Print",
+    image: "/images/categories/printed-hoodie.webp",
   },
   {
     id: 3,
-    title: "Velvet Memory Cushion",
-    caption: "Home is wherever you are ♡",
-    image: "https://images.unsplash.com/photo-1584100936595-c0654b55a2e2?auto=format&fit=crop&w=600&q=80",
+    title: "Bloom With Grace Mug",
+    caption: "11oz Ceramic Sublimation",
+    image: "/images/categories/printed-mug.webp",
   },
   {
     id: 4,
-    title: "Handcrafted Keychains",
-    caption: "J & S Initials",
-    image: "https://images.unsplash.com/photo-1618354691373-d851c5c3a990?auto=format&fit=crop&w=600&q=80",
+    title: "Sublimation Photo Keychains",
+    caption: "Glossy Metal & MDF",
+    image: "/images/categories/sublimation-keychain.webp",
   },
   {
     id: 5,
-    title: "Engraved Wooden Frame",
-    caption: "Our Story ♡",
-    image: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80",
+    title: "Burgundy Collar Polo",
+    caption: "Embroidered Chest Crest",
+    image: "/images/categories/collar-tshirt.webp",
   },
   {
     id: 6,
-    title: "Personalized Phone Case",
-    caption: "Floral Garden Art",
-    image: "https://images.unsplash.com/photo-1586105251261-72a756497a11?auto=format&fit=crop&w=600&q=80",
-  },
-  {
-    id: 7,
-    title: "Custom Steel Bottle",
-    caption: "Adventure Awaits",
-    image: "https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=600&q=80",
+    title: "Crimson Samurai Oversized Tee",
+    caption: "Pure White Back Print",
+    image: "/images/products/tees/crimson-samurai-torii-tee/white.webp",
   },
 ];
 
@@ -144,7 +117,7 @@ const CREATIONS = [
 const FAQS = [
   {
     q: "What products can be customized?",
-    a: "We offer customization on T-shirts, hoodies, ceramic mugs, cushions, wooden and metal keychains, photo frames, phone cases, stainless steel water bottles, and corporate gift hampers. If you have another product in mind, simply ask us on WhatsApp!",
+    a: "We offer customization on Oversized Back-Print T-shirts (7 studio colors), Collar Polo T-shirts, Sublimation Printed Ceramic Mugs, Glossy Sublimation Keychains, and 380 GSM DTF & Sublimation Hoodies. Single pieces and bulk batches are both welcome!",
   },
   {
     q: "Can I get a design preview before printing?",
@@ -171,7 +144,7 @@ const FAQS = [
 export default function CustomPrintingPage() {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedProduct, setSelectedProduct] = useState("Custom T-Shirts");
+  const [selectedProduct, setSelectedProduct] = useState("Oversized Back-Print T-Shirts");
   const [customerName, setCustomerName] = useState("");
   const [whatsappNumber, setWhatsappNumber] = useState("");
   const [quantity, setQuantity] = useState("1");
@@ -243,8 +216,8 @@ export default function CustomPrintingPage() {
                   Turn your ideas into something meaningful.
                 </p>
                 <p className="text-sm sm:text-base text-stone-600 leading-relaxed max-w-xl">
-                  Personalized prints for every occasion. From custom T-shirts and mugs to
-                  cushions, keychains and more — create gifts that truly speak from the heart.
+                  Personalized prints for every occasion. From 260 GSM back-print T-shirts and
+                  collar polos to DTF hoodies, sublimation mugs &amp; keychains — crafted with precision.
                 </p>
               </div>
 
@@ -327,8 +300,8 @@ export default function CustomPrintingPage() {
               <div className="relative rounded-3xl overflow-hidden bg-[#F4EDE6] border border-stone-200/80 shadow-lg p-6">
                 <div className="relative aspect-4/3 sm:aspect-square w-full rounded-2xl overflow-hidden">
                   <Image
-                    src="https://images.unsplash.com/photo-1513519245088-0e12902e5a38?auto=format&fit=crop&w=1000&q=80"
-                    alt="Custom Printing Showcase Montage"
+                    src="/images/categories/printed-hoodie.webp"
+                    alt="Custom DTF Printing Studio Showcase"
                     fill
                     className="object-cover"
                     priority
@@ -383,8 +356,8 @@ export default function CustomPrintingPage() {
             </button>
           </div>
 
-          {/* 8 Product Cards Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 sm:gap-4">
+          {/* 5 Product Cards Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-5">
             {SERVICES.map((srv) => (
               <div
                 key={srv.id}

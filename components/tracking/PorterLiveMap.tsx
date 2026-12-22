@@ -27,6 +27,7 @@ export default function PorterLiveMap({
   isRefreshing = false,
 }: PorterLiveMapProps) {
   const [zoom, setZoom] = useState(1);
+  const [mapMode, setMapMode] = useState<"google" | "radar">("google");
 
   const projected = useMemo(() => {
     const pts = [booking.pickupPoint, booking.dropPoint, booking.riderPoint];
@@ -58,7 +59,8 @@ export default function PorterLiveMap({
     return { pickup, drop, rider, ctrlX, ctrlY };
   }, [booking]);
 
-  const osmDirectionsUrl = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${booking.pickupPoint.lat}%2C${booking.pickupPoint.lng}%3B${booking.dropPoint.lat}%2C${booking.dropPoint.lng}`;
+  const googleMapsDirectionsUrl = `https://www.google.com/maps/dir/?api=1&origin=${booking.pickupPoint.lat},${booking.pickupPoint.lng}&destination=${booking.dropPoint.lat},${booking.dropPoint.lng}&travelmode=two_wheeler`;
+  const googleMapsEmbedUrl = `https://maps.google.com/maps?saddr=${booking.pickupPoint.lat},${booking.pickupPoint.lng}&daddr=${booking.dropPoint.lat},${booking.dropPoint.lng}&output=embed`;
 
   return (
     <div className="rounded-3xl border border-stone-200 bg-white overflow-hidden shadow-xs">
@@ -106,13 +108,22 @@ export default function PorterLiveMap({
         </div>
       </div>
 
-      {/* Interactive Route Map Canvas */}
+      {/* Interactive Google Map + Live Rider Radar */}
       <div className="relative h-72 sm:h-80 bg-[#F4EFE8] overflow-hidden select-none">
-        <svg
-          viewBox="0 0 600 320"
-          className="w-full h-full transition-transform duration-300"
-          style={{ transform: `scale(${zoom})`, transformOrigin: "center center" }}
-        >
+        {mapMode === "google" ? (
+          <iframe
+            title={`Google Maps Route for Order ${booking.orderId}`}
+            src={googleMapsEmbedUrl}
+            className="w-full h-full border-0"
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+          />
+        ) : (
+          <svg
+            viewBox="0 0 600 320"
+            className="w-full h-full transition-transform duration-300"
+            style={{ transform: `scale(${zoom})`, transformOrigin: "center center" }}
+          >
           {/* NCR Grid & Roads Backdrop */}
           <defs>
             <pattern id="ncrGrid" width="40" height="40" patternUnits="userSpaceOnUse">
@@ -218,6 +229,7 @@ export default function PorterLiveMap({
             </text>
           </g>
         </svg>
+        )}
 
         {/* Top Left Live Status Pill */}
         <div className="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-xs border border-stone-200 shadow-sm flex items-center gap-2 text-[11px] font-bold text-[#242124]">
@@ -231,32 +243,60 @@ export default function PorterLiveMap({
           <span>{booking.statusLabel}</span>
         </div>
 
-        {/* Bottom Right Zoom Controls + Real Map Link */}
-        <div className="absolute bottom-3 right-3 flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
-            className="w-8 h-8 rounded-xl bg-white/95 border border-stone-200 shadow-sm flex items-center justify-center text-stone-700 hover:text-[#6D1835] cursor-pointer"
-            title="Zoom out"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(1.75, Number((z + 0.25).toFixed(2))))}
-            className="w-8 h-8 rounded-xl bg-white/95 border border-stone-200 shadow-sm flex items-center justify-center text-stone-700 hover:text-[#6D1835] cursor-pointer"
-            title="Zoom in"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
+        {/* Bottom Right Map Mode Switcher + Google Maps Link */}
+        <div className="absolute bottom-3 right-3 flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex rounded-xl bg-white/95 border border-stone-200 shadow-sm p-0.5 text-[10px] font-bold">
+            <button
+              type="button"
+              onClick={() => setMapMode("google")}
+              className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                mapMode === "google"
+                  ? "bg-[#6D1835] text-white"
+                  : "text-stone-600 hover:text-[#242124]"
+              }`}
+            >
+              Google Map
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapMode("radar")}
+              className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                mapMode === "radar"
+                  ? "bg-[#6D1835] text-white"
+                  : "text-stone-600 hover:text-[#242124]"
+              }`}
+            >
+              Rider Radar
+            </button>
+          </div>
+          {mapMode === "radar" && (
+            <>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
+                className="w-8 h-8 rounded-xl bg-white/95 border border-stone-200 shadow-sm flex items-center justify-center text-stone-700 hover:text-[#6D1835] cursor-pointer"
+                title="Zoom out"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(1.75, Number((z + 0.25).toFixed(2))))}
+                className="w-8 h-8 rounded-xl bg-white/95 border border-stone-200 shadow-sm flex items-center justify-center text-stone-700 hover:text-[#6D1835] cursor-pointer"
+                title="Zoom in"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
           <a
-            href={booking.trackingUrl || osmDirectionsUrl}
+            href={booking.trackingUrl || googleMapsDirectionsUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="px-3 py-1.5 rounded-xl bg-[#242124] hover:bg-[#3B1222] text-white text-[11px] font-bold shadow-sm flex items-center gap-1.5"
           >
             <Navigation className="w-3 h-3" />
-            <span>{booking.trackingUrl ? "Official Porter Live Map" : "Open Route Map"}</span>
+            <span>{booking.trackingUrl ? "Official Porter Live Map" : "Open in Google Maps"}</span>
             <ExternalLink className="w-3 h-3" />
           </a>
         </div>

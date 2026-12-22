@@ -17,7 +17,7 @@ interface ProductCardProps {
 export default function ProductCard({ product, showAddToCart = true }: ProductCardProps) {
   const { addToCart } = useCart();
   const { isInWishlist, toggleWishlist } = useWishlist();
-  const { formatMarketAmount } = useMarket();
+  const { formatMarketAmount, formatMarketCompareAt } = useMarket();
   const isWishlisted = isInWishlist(product.id);
 
   const price = product.selling_price ?? product.sale_price ?? product.regular_price;
@@ -127,7 +127,7 @@ export default function ProductCard({ product, showAddToCart = true }: ProductCa
             </span>
             {regularPrice > price && (
               <span className="text-xs text-stone-600 line-through">
-                {formatMarketAmount(regularPrice)}
+                {formatMarketCompareAt(regularPrice, price, product.international_price_usd)}
               </span>
             )}
             {discountPercent && (

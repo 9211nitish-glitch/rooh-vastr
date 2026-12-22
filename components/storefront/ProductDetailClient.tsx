@@ -76,7 +76,7 @@ export default function ProductDetailClient({
   const imageContainerRef = useRef<HTMLDivElement>(null);
   const { addToCart, setIsCartOpen } = useCart();
   const { isInWishlist, toggleWishlist } = useWishlist();
-  const { market, setMarketOverride, isProductVisibleInMarket, formatMarketAmount } = useMarket();
+  const { market, setMarketOverride, isProductVisibleInMarket, formatMarketAmount, formatMarketCompareAt } = useMarket();
   const isWishlisted = isInWishlist(product.id);
 
   // Category determination
@@ -550,7 +550,7 @@ export default function ProductDetailClient({
                 {formatMarketAmount(price, product.international_price_usd)}
               </span>
               <span className="text-base text-stone-600 line-through">
-                {formatMarketAmount(regularPrice)}
+                {formatMarketCompareAt(regularPrice, price, product.international_price_usd)}
               </span>
               <span className="px-2 py-0.5 rounded bg-[#FFF0E6] text-[#8C3204] text-xs font-bold">
                 {discountPercent}% OFF

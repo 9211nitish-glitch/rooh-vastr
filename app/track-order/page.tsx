@@ -15,8 +15,11 @@ import {
 } from "lucide-react";
 import PorterLiveMap from "@/components/tracking/PorterLiveMap";
 import {
+  GeoPoint,
   PorterBookingRecord,
+  PorterQuoteResult,
   STUDIO_ORIGIN,
+  getDeliveryRuleConfig,
   getPorterStatusMeta,
   haversineKm,
   interpolateRiderPoint,
@@ -33,8 +36,10 @@ interface StoredOrder {
   status?: string;
   courier_name?: string;
   tracking_id?: string;
+  delivery_mode?: string;
   placed_at?: string;
   items?: Array<{ name: string; quantity?: number }>;
+  porter_quote?: PorterQuoteResult | null;
   porter_booking?: PorterBookingRecord | null;
 }
 
@@ -72,7 +77,7 @@ function deriveOrderStep(order: StoredOrder): { step: number; statusLabel: strin
 
 function TrackOrderContent() {
   const searchParams = useSearchParams();
-  const initialQuery = searchParams.get("orderId") || "";
+  const initialQuery = searchParams.get("orderId") || searchParams.get("awb") || "";
 
   const [query, setQuery] = useState(initialQuery);
   const [trackedResult, setTrackedResult] = useState<TrackedOrderView | null>(null);
@@ -116,15 +121,43 @@ function TrackOrderContent() {
         const pinMatch = (foundOrder.shipping_address || "").match(/\b(\d{6})\b/);
         const pin = foundOrder.pincode || pinMatch?.[1] || "";
 
-        // If NCR order shipped via Porter without booking object yet, construct preview route
+        // Use exact Checkout quote pickupPoint & dropPoint whenever available so location never drifts
         let resolvedBooking = activeBooking;
+        const rule = getDeliveryRuleConfig();
+        const originPoint: GeoPoint = foundOrder.porter_quote?.pickupPoint || {
+          lat: rule.pickupLat || STUDIO_ORIGIN.lat,
+          lng: rule.pickupLng || STUDIO_ORIGIN.lng,
+          label: rule.pickupLabel || STUDIO_ORIGIN.label,
+          pincode: rule.pickupPincode || STUDIO_ORIGIN.pincode,
+        };
+        const dropPoint: GeoPoint | null =
+          foundOrder.porter_quote?.dropPoint ||
+          (pin
+            ? {
+                ...resolveNcrDropPoint(pin),
+                label: foundOrder.shipping_address || resolveNcrDropPoint(pin).label,
+                pincode: pin,
+              }
+            : null);
+
         if (
           !resolvedBooking &&
-          (foundOrder.courier_name?.toLowerCase().includes("porter") ||
-            (isDelhiNcrPincode(pin) && foundOrder.status === "shipped"))
+          dropPoint &&
+          (foundOrder.delivery_mode === "porter_hyperlocal" ||
+            foundOrder.courier_name?.toLowerCase().includes("porter") ||
+            Boolean(foundOrder.porter_quote) ||
+            isDelhiNcrPincode(pin))
         ) {
-          const drop = resolveNcrDropPoint(pin || "110016");
-          const progress = foundOrder.status === "delivered" ? 100 : 62;
+          const progress =
+            foundOrder.status === "delivered"
+              ? 100
+              : foundOrder.status === "shipped"
+              ? 62
+              : 18;
+          const distKm =
+            foundOrder.porter_quote?.distanceKm && foundOrder.porter_quote.distanceKm > 0
+              ? foundOrder.porter_quote.distanceKm
+              : haversineKm(originPoint, dropPoint);
           resolvedBooking = {
             orderId: foundOrder.id,
             porterOrderId: foundOrder.tracking_id || `PRT-NCR-${foundOrder.id.slice(-4)}`,
@@ -132,29 +165,49 @@ function TrackOrderContent() {
             providerMode: "sandbox",
             carrierName: foundOrder.courier_name || "Porter Hyperlocal (2-Wheeler)",
             vehicleType: "2-Wheeler Bike",
-            status: foundOrder.status === "delivered" ? "delivered" : "on_the_way",
+            status:
+              foundOrder.status === "delivered"
+                ? "delivered"
+                : foundOrder.status === "shipped"
+                ? "on_the_way"
+                : "driver_assigned",
             statusLabel:
               foundOrder.status === "delivered"
                 ? "Delivered Successfully"
-                : "Rider On The Way (Delhi NCR)",
+                : foundOrder.status === "shipped"
+                ? "Rider On The Way (Delhi NCR)"
+                : "Confirmed Route Preview (Awaiting Pickup)",
             progressPercent: progress,
-            fareInr: 65,
-            distanceKm: haversineKm(STUDIO_ORIGIN, drop),
-            etaMins: foundOrder.status === "delivered" ? 0 : 18,
-            pickupPoint: STUDIO_ORIGIN,
-            dropPoint: drop,
-            riderPoint: interpolateRiderPoint(STUDIO_ORIGIN, drop, progress),
-            riderName: "Rajesh Kumar",
+            fareInr: foundOrder.porter_quote?.fareInr ?? 65,
+            distanceKm: distKm,
+            etaMins:
+              foundOrder.status === "delivered"
+                ? 0
+                : foundOrder.porter_quote?.etaMins ?? 22,
+            pickupPoint: originPoint,
+            dropPoint: {
+              ...dropPoint,
+              label: foundOrder.shipping_address || dropPoint.label,
+            },
+            riderPoint: interpolateRiderPoint(originPoint, dropPoint, progress),
+            riderName: foundOrder.status === "shipped" ? "Rajesh Kumar" : "Studio Dispatch Queue",
             riderPhone: "+91 98110 44210",
-            riderVehicle: "DL 3S CR 4821",
+            riderVehicle: foundOrder.status === "shipped" ? "DL 3S CR 4821" : "Assigned on Dispatch",
             updatedAt: new Date().toISOString(),
             events: [
               {
-                status: foundOrder.status === "delivered" ? "delivered" : "on_the_way",
+                status:
+                  foundOrder.status === "delivered"
+                    ? "delivered"
+                    : foundOrder.status === "shipped"
+                    ? "on_the_way"
+                    : "driver_assigned",
                 label:
                   foundOrder.status === "delivered"
                     ? "Delivered at doorstep"
-                    : "Rider picked up package & is en route",
+                    : foundOrder.status === "shipped"
+                    ? "Rider picked up package & is en route"
+                    : `Delivery route pinned to ${foundOrder.shipping_address || dropPoint.label}`,
                 timestamp: new Date().toISOString(),
               },
             ],
@@ -321,9 +374,21 @@ function TrackOrderContent() {
   }, [trackedResult?.id, runLookup]);
 
   useEffect(() => {
-    if (!initialQuery) return;
     const t = setTimeout(() => {
-      void runLookup(initialQuery);
+      if (initialQuery) {
+        void runLookup(initialQuery);
+        return;
+      }
+      // Auto-load the latest placed order from Order History if opened directly
+      try {
+        const stored: StoredOrder[] = JSON.parse(localStorage.getItem("rooh_orders") || "[]");
+        if (Array.isArray(stored) && stored.length > 0 && stored[0]?.id) {
+          setQuery(stored[0].id);
+          void runLookup(stored[0].id);
+        }
+      } catch {
+        // Ignore storage errors
+      }
     }, 0);
     return () => clearTimeout(t);
   }, [initialQuery, runLookup]);

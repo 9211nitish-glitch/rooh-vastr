@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { 
@@ -21,59 +21,70 @@ import {
 import { formatCurrency } from '@/lib/utils';
 import { useWishlist } from '@/lib/context/WishlistContext';
 
+interface AccountOrderItem {
+  name: string;
+  variant?: string;
+  selected_variant?: string;
+  price?: number;
+  unit_price?: number;
+  quantity?: number;
+  image?: string;
+  primary_image?: string;
+  product?: { primary_image?: string; name?: string; selling_price?: number };
+}
+
+interface AccountOrderRecord {
+  id: string;
+  placed_at?: string;
+  date?: string;
+  grand_total?: number;
+  total?: number;
+  status?: string;
+  tracking_id?: string;
+  awb?: string;
+  shipping_address?: string;
+  pincode?: string;
+  courier_name?: string;
+  items: AccountOrderItem[];
+}
+
 export default function AccountPage() {
   const [activeTab, setActiveTab] = useState<'orders' | 'proofs' | 'addresses' | 'settings'>('orders');
   const { wishlistCount } = useWishlist();
+  const [orders, setOrders] = useState<AccountOrderRecord[]>([]);
 
-  // Demo user data (persisted or local session)
+  useEffect(() => {
+    const loadOrders = () => {
+      try {
+        const raw = localStorage.getItem('rooh_orders');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            setOrders(parsed);
+            return;
+          }
+        }
+        setOrders([]);
+      } catch {
+        setOrders([]);
+      }
+    };
+    const t = setTimeout(loadOrders, 0);
+    window.addEventListener('storage', loadOrders);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('storage', loadOrders);
+    };
+  }, []);
+
+  // Account profile summary
   const user = {
-    name: 'Kabir & Siya Roy',
-    email: 'kabir.roy@example.com',
+    name: 'Rooh Vastr Patron',
+    email: 'care@roohvastr.in',
     phone: '+91 96548 61504',
     memberTier: 'Rooh Heritage Patron',
-    memberSince: 'October 2024',
+    memberSince: '2026',
   };
-
-  const demoOrders = [
-    {
-      id: 'RV-89421',
-      date: '14 Oct 2026',
-      itemsCount: 2,
-      total: 2498,
-      status: 'Shipped',
-      awb: 'BLUEDART-88219031',
-      items: [
-        {
-          name: 'Heritage Heavyweight Fleece Hoodie',
-          variant: 'Charcoal Black / L',
-          price: 1899,
-          image: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=400&q=80',
-        },
-        {
-          name: 'Artisan Ceramic Coffee Mug',
-          variant: 'Warm Ivory / 350ml',
-          price: 599,
-          image: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=400&q=80',
-        },
-      ],
-    },
-    {
-      id: 'RV-81045',
-      date: '28 Sep 2026',
-      itemsCount: 1,
-      total: 1299,
-      status: 'Delivered',
-      awb: 'DELHIVERY-51902410',
-      items: [
-        {
-          name: 'Handcrafted Memory Photo Frame',
-          variant: 'Natural Teak / 8x10',
-          price: 1299,
-          image: 'https://images.unsplash.com/photo-1513519245088-0e12902e5a38?auto=format&fit=crop&w=400&q=80',
-        },
-      ],
-    },
-  ];
 
   const demoCustomProofs = [
     {
@@ -147,7 +158,7 @@ export default function AccountPage() {
                 <span>My Orders</span>
               </div>
               <span className={`text-[10px] px-2 py-0.5 rounded-full ${activeTab === 'orders' ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'}`}>
-                {demoOrders.length}
+                {orders.length}
               </span>
             </button>
 
@@ -206,57 +217,110 @@ export default function AccountPage() {
                   </Link>
                 </div>
 
-                {demoOrders.map((order) => (
-                  <div key={order.id} className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs">
-                    <div className="bg-[#FAF7F2] px-6 py-4 border-b border-stone-200 flex flex-wrap items-center justify-between gap-4 text-xs">
-                      <div className="flex items-center gap-6">
-                        <div>
-                          <span className="text-stone-500 uppercase tracking-widest block text-[10px]">Order ID</span>
-                          <span className="font-bold text-[#242124]">{order.id}</span>
-                        </div>
-                        <div>
-                          <span className="text-stone-500 uppercase tracking-widest block text-[10px]">Placed On</span>
-                          <span className="font-medium text-[#242124]">{order.date}</span>
-                        </div>
-                        <div>
-                          <span className="text-stone-500 uppercase tracking-widest block text-[10px]">Total Paid</span>
-                          <span className="font-bold text-[#6D1835]">{formatCurrency(order.total)}</span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                          order.status === 'Delivered' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'
-                        }`}>
-                          {order.status}
-                        </span>
-                        <Link
-                          href={`/track-order?awb=${order.awb}`}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-[11px] font-semibold text-[#242124] hover:border-[#6D1835] hover:text-[#6D1835] transition-all"
-                        >
-                          Track Live &rarr;
-                        </Link>
-                      </div>
-                    </div>
-
-                    <div className="p-6 divide-y divide-stone-100">
-                      {order.items.map((item, idx) => (
-                        <div key={idx} className="flex items-center gap-4 py-3 first:pt-0 last:pb-0">
-                          <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-stone-100 shrink-0">
-                            <Image src={item.image} alt={item.name} fill className="object-cover" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <h4 className="font-medium text-[#242124] text-sm truncate">{item.name}</h4>
-                            <p className="text-xs text-stone-500">{item.variant}</p>
-                          </div>
-                          <div className="text-right">
-                            <span className="font-semibold text-stone-900 text-sm">{formatCurrency(item.price)}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                {orders.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-3">
+                    <ShoppingBag className="w-8 h-8 mx-auto text-stone-400" />
+                    <p className="text-sm font-semibold text-stone-700">
+                      Abhi koi order place nahi hua hai.
+                    </p>
+                    <Link
+                      href="/shop"
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#6D1835] text-white text-xs font-bold hover:bg-[#521026]"
+                    >
+                      Explore Catalog &rarr;
+                    </Link>
                   </div>
-                ))}
+                ) : (
+                  orders.map((order) => {
+                    const orderTotal = Number(order.grand_total ?? order.total ?? 0);
+                    const placedLabel = order.placed_at
+                      ? new Date(order.placed_at).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })
+                      : order.date || 'Recent';
+                    const statusText = order.status || 'Confirmed';
+                    return (
+                      <div key={order.id} className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs">
+                        <div className="bg-[#FAF7F2] px-6 py-4 border-b border-stone-200 flex flex-wrap items-center justify-between gap-4 text-xs">
+                          <div className="flex flex-wrap items-center gap-6">
+                            <div>
+                              <span className="text-stone-500 uppercase tracking-widest block text-[10px]">Order ID</span>
+                              <span className="font-bold text-[#242124]">{order.id}</span>
+                            </div>
+                            <div>
+                              <span className="text-stone-500 uppercase tracking-widest block text-[10px]">Placed On</span>
+                              <span className="font-medium text-[#242124]">{placedLabel}</span>
+                            </div>
+                            <div>
+                              <span className="text-stone-500 uppercase tracking-widest block text-[10px]">Total Paid</span>
+                              <span className="font-bold text-[#6D1835]">{formatCurrency(orderTotal)}</span>
+                            </div>
+                            {order.shipping_address && (
+                              <div className="max-w-xs">
+                                <span className="text-stone-500 uppercase tracking-widest block text-[10px]">Delivery Location</span>
+                                <span className="font-medium text-[#242124] line-clamp-1">
+                                  {order.shipping_address}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                statusText.toLowerCase() === 'delivered'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-blue-100 text-blue-800'
+                              }`}
+                            >
+                              {statusText}
+                            </span>
+                            <Link
+                              href={`/track-order?orderId=${encodeURIComponent(order.id)}`}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-[11px] font-semibold text-[#242124] hover:border-[#6D1835] hover:text-[#6D1835] transition-all"
+                            >
+                              Track on Google Map &rarr;
+                            </Link>
+                          </div>
+                        </div>
+
+                        <div className="p-6 divide-y divide-stone-100">
+                          {(order.items || []).map((item, idx) => {
+                            const itemImg =
+                              item.primary_image ||
+                              item.image ||
+                              item.product?.primary_image ||
+                              '/images/products/tees/moon-child-halftone-tee/black-heavy.webp';
+                            const itemName = item.name || item.product?.name || 'Rooh Vastr Product';
+                            const itemPrice = Number(
+                              item.price ?? item.unit_price ?? item.product?.selling_price ?? 0
+                            );
+                            const itemVariant =
+                              item.selected_variant ||
+                              item.variant ||
+                              `Qty: ${item.quantity || 1}`;
+                            return (
+                              <div key={idx} className="flex items-center gap-4 py-3 first:pt-0 last:pb-0">
+                                <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-stone-100 shrink-0">
+                                  <Image src={itemImg} alt={itemName} fill className="object-cover" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <h4 className="font-medium text-[#242124] text-sm truncate">{itemName}</h4>
+                                  <p className="text-xs text-stone-500">{itemVariant}</p>
+                                </div>
+                                <div className="text-right">
+                                  <span className="font-semibold text-stone-900 text-sm">{formatCurrency(itemPrice)}</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             )}
 

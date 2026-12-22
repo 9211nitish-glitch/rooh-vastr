@@ -7,7 +7,7 @@ export default function CustomPrintingSpotlight() {
     {
       num: "01",
       title: "Pick Any Canvas",
-      desc: "Choose from 240 GSM Oversized Tees, Solid Polos, Ceramic Mugs, or Canvas Cushions.",
+      desc: "Choose from 260 GSM Back-Print Tees, Collar Polos, DTF Hoodies, Sublimation Mugs, or Keychains.",
     },
     {
       num: "02",
