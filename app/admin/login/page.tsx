@@ -4,53 +4,22 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Shield, ArrowRight, AlertCircle, KeyRound, Bike } from "lucide-react";
-import { supabase, isSupabaseReady } from "@/lib/supabase/client";
 
 export default function AdminLoginPage() {
   const router = useRouter();
   const [passcode, setPasscode] = useState("");
   const [loading, setLoading] = useState(false);
-  const [gmailLoading, setGmailLoading] = useState(false);
   const [error, setError] = useState("");
 
-  // Complete Gmail OAuth admin sign-in when redirected back from /auth/callback
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get("gmail") !== "1" || !supabase) return;
-
-    const verifyGmailAdmin = async () => {
-      setGmailLoading(true);
-      try {
-        const { data } = await supabase!.auth.getSession();
-        const accessToken = data.session?.access_token;
-        if (!accessToken) {
-          setError("Gmail session not found. Please try signing in again.");
-          return;
-        }
-        const res = await fetch("/api/admin/auth", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ accessToken }),
-        });
-        const result = await res.json();
-        if (res.ok && result.success) {
-          router.push("/admin");
-          router.refresh();
-        } else if (result.redirectTo === "/delivery") {
-          router.push("/delivery");
-        } else {
-          setError(result.error || "Gmail not authorized for Admin console.");
-        }
-      } catch {
-        setError("Failed to verify Gmail login.");
-      } finally {
-        setGmailLoading(false);
-      }
-    };
-
-    void verifyGmailAdmin();
-  }, [router]);
+    const authErr = params.get("authError");
+    if (authErr) {
+      const t = setTimeout(() => setError(authErr), 0);
+      return () => clearTimeout(t);
+    }
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,32 +49,6 @@ export default function AdminLoginPage() {
       setError(err instanceof Error ? err.message : "Failed to authenticate");
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleGmailLogin = async () => {
-    setError("");
-    if (!isSupabaseReady || !supabase) {
-      setError("Google OAuth is not configured on this environment.");
-      return;
-    }
-    setGmailLoading(true);
-    try {
-      const { error: oauthErr } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(
-            "/admin/login?gmail=1"
-          )}`,
-        },
-      });
-      if (oauthErr) {
-        setError(oauthErr.message || "Unable to launch Gmail login.");
-      }
-    } catch {
-      setError("Could not connect to Google Sign-In.");
-    } finally {
-      setGmailLoading(false);
     }
   };
 
@@ -178,15 +121,13 @@ export default function AdminLoginPage() {
         </div>
 
         <div className="space-y-2.5">
-          <button
-            type="button"
-            onClick={handleGmailLogin}
-            disabled={gmailLoading}
-            className="w-full py-2.5 px-4 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-[#242124] text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+          <a
+            href="/api/auth/google?intent=admin"
+            className="w-full py-2.5 px-4 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-[#242124] text-xs font-bold flex items-center justify-center gap-2 transition"
           >
             <span className="font-extrabold text-rose-600 text-sm">G</span>
-            <span>{gmailLoading ? "Connecting Gmail..." : "Continue with Gmail (Staff)"}</span>
-          </button>
+            <span>Continue with Gmail (Staff)</span>
+          </a>
 
           <Link
             href="/delivery"

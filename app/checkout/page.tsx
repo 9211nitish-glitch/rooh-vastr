@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/context/CartContext";
 import { useMarket } from "@/lib/context/MarketContext";
 import { formatPrice } from "@/lib/utils";
-import { supabase } from "@/lib/supabase/client";
 import {
   DEFAULT_DELIVERY_RULE,
   DeliveryRuleConfig,
@@ -107,19 +106,22 @@ export default function CheckoutPage() {
       }
 
       let active = readActiveCustomerSession();
-      if (!active && supabase) {
-        const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-        const u = data?.session?.user;
-        const userEmail = u?.email;
-        if (u && userEmail) {
-          active = {
-            name: (u.user_metadata?.full_name as string) || userEmail.split("@")[0],
-            email: userEmail.toLowerCase(),
-          };
-          localStorage.setItem(
-            "rooh_gmail_user_v1",
-            JSON.stringify({ ...active, provider: u.app_metadata?.provider || "google" })
-          );
+      if (!active) {
+        try {
+          const res = await fetch("/api/auth/session", { cache: "no-store" });
+          const data = await res.json();
+          if (data?.authenticated && data?.user?.email) {
+            active = {
+              name: data.user.name || data.user.email.split("@")[0],
+              email: String(data.user.email).toLowerCase(),
+            };
+            localStorage.setItem(
+              "rooh_gmail_user_v1",
+              JSON.stringify({ ...active, provider: data.user.provider || "google" })
+            );
+          }
+        } catch {
+          // ignore network errors
         }
       }
       setLoggedCustomer(active);
@@ -290,13 +292,18 @@ export default function CheckoutPage() {
 
     // Verify customer is logged in before finalizing order; redirect to dedicated /login if not
     let verifiedUser = loggedCustomer || readActiveCustomerSession();
-    if (!verifiedUser && supabase) {
-      const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-      if (data?.session?.user?.email) {
-        verifiedUser = {
-          name: (data.session.user.user_metadata?.full_name as string) || data.session.user.email,
-          email: data.session.user.email.toLowerCase(),
-        };
+    if (!verifiedUser) {
+      try {
+        const res = await fetch("/api/auth/session", { cache: "no-store" });
+        const data = await res.json();
+        if (data?.authenticated && data?.user?.email) {
+          verifiedUser = {
+            name: data.user.name || data.user.email,
+            email: String(data.user.email).toLowerCase(),
+          };
+        }
+      } catch {
+        // ignore network errors
       }
     }
     if (!verifiedUser) {

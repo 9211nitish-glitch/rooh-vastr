@@ -14,7 +14,6 @@ import {
   ShieldCheck,
   KeyRound,
 } from "lucide-react";
-import { supabase, isSupabaseReady } from "@/lib/supabase/client";
 
 const GMAIL_SESSION_KEY = "rooh_gmail_user_v1";
 const PATRON_SESSION_KEY = "rooh_patron_user_v1";
@@ -28,14 +27,14 @@ function CustomerLoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = safeRedirectPath(searchParams.get("redirect"));
+  const initialAuthError = searchParams.get("authError");
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [gmailLoading, setGmailLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialAuthError);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -47,22 +46,21 @@ function CustomerLoginContent() {
           router.replace(redirectTo);
           return;
         }
-        if (supabase) {
-          const { data } = await supabase.auth.getSession();
-          if (data.session?.user?.email) {
-            const u = data.session.user;
-            localStorage.setItem(
-              GMAIL_SESSION_KEY,
-              JSON.stringify({
-                email: u.email?.toLowerCase(),
-                name: (u.user_metadata?.full_name as string) || u.email?.split("@")[0],
-                provider: u.app_metadata?.provider || "supabase",
-                signedInAt: new Date().toISOString(),
-              })
-            );
-            window.dispatchEvent(new Event("rooh-auth-changed"));
-            router.replace(redirectTo);
-          }
+        const res = await fetch("/api/auth/session", { cache: "no-store" });
+        const data = await res.json();
+        if (data?.authenticated && data?.user?.email) {
+          localStorage.setItem(
+            GMAIL_SESSION_KEY,
+            JSON.stringify({
+              email: data.user.email,
+              name: data.user.name,
+              avatar: data.user.avatar || "",
+              provider: data.user.provider || "google",
+              signedInAt: new Date().toISOString(),
+            })
+          );
+          window.dispatchEvent(new Event("rooh-auth-changed"));
+          router.replace(redirectTo);
         }
       } catch {
         // Stay on login page
@@ -71,35 +69,6 @@ function CustomerLoginContent() {
     const t = setTimeout(() => void checkExisting(), 0);
     return () => clearTimeout(t);
   }, [redirectTo, router]);
-
-  const handleGoogleGmailLogin = async () => {
-    setError(null);
-    setNotice(null);
-    if (!isSupabaseReady || !supabase) {
-      setError("Google OAuth is not configured on this environment. Use Email & Password below.");
-      return;
-    }
-    setGmailLoading(true);
-    try {
-      const callbackUrl = `${window.location.origin}/auth/callback?next=${encodeURIComponent(
-        redirectTo
-      )}`;
-      const { error: oauthErr } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: callbackUrl,
-          queryParams: { prompt: "select_account" },
-        },
-      });
-      if (oauthErr) {
-        setError(oauthErr.message || "Google sign-in could not start.");
-      }
-    } catch {
-      setError("Could not launch Google sign-in. Try again.");
-    } finally {
-      setGmailLoading(false);
-    }
-  };
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,76 +85,37 @@ function CustomerLoginContent() {
       return;
     }
 
-    if (!isSupabaseReady || !supabase) {
-      setError("Authentication server is not configured.");
-      return;
-    }
-
     setLoading(true);
     try {
-      if (mode === "signup") {
-        const { data, error: signUpErr } = await supabase.auth.signUp({
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode,
           email: normalizedEmail,
           password,
-          options: {
-            data: {
-              full_name: name.trim() || normalizedEmail.split("@")[0],
-            },
-            emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(
-              redirectTo
-            )}`,
-          },
-        });
-        if (signUpErr) {
-          setError(signUpErr.message);
-          return;
-        }
-        if (data.session?.user) {
-          localStorage.setItem(
-            PATRON_SESSION_KEY,
-            JSON.stringify({
-              name: name.trim() || normalizedEmail.split("@")[0],
-              email: normalizedEmail,
-              signedInAt: new Date().toISOString(),
-            })
-          );
-          window.dispatchEvent(new Event("rooh-auth-changed"));
-          router.push(redirectTo);
-          router.refresh();
-          return;
-        }
-        setNotice(
-          `Verification link sent to ${normalizedEmail}. Confirm via your Gmail inbox, then sign in.`
-        );
-        setMode("signin");
+          name: name.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success || !data?.user) {
+        setError(data?.error || "Authentication failed.");
         return;
       }
 
-      const { data, error: signInErr } = await supabase.auth.signInWithPassword({
-        email: normalizedEmail,
-        password,
-      });
-      if (signInErr) {
-        setError(signInErr.message || "Invalid email or password.");
-        return;
-      }
-      if (data.user?.email) {
-        localStorage.setItem(
-          PATRON_SESSION_KEY,
-          JSON.stringify({
-            name:
-              (data.user.user_metadata?.full_name as string) ||
-              normalizedEmail.split("@")[0],
-            email: data.user.email.toLowerCase(),
-            signedInAt: new Date().toISOString(),
-          })
-        );
-        window.dispatchEvent(new Event("rooh-auth-changed"));
-        router.push(redirectTo);
-        router.refresh();
-      }
+      localStorage.setItem(
+        PATRON_SESSION_KEY,
+        JSON.stringify({
+          name: data.user.name || normalizedEmail.split("@")[0],
+          email: data.user.email,
+          signedInAt: new Date().toISOString(),
+        })
+      );
+      window.dispatchEvent(new Event("rooh-auth-changed"));
+      router.push(redirectTo);
+      router.refresh();
     } catch {
-      setError("Authentication failed. Please try again.");
+      setError("Network error while signing in. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -203,23 +133,21 @@ function CustomerLoginContent() {
           </h1>
           <p className="text-xs text-stone-500">
             {redirectTo === "/checkout"
-              ? "Please sign in with Gmail or your ID & Password to place your order. Your cart and address stay saved."
+              ? "Please sign in with Google (Gmail) or your ID & Password to place your order. Your cart and address stay saved."
               : "Track orders, save bespoke designs, and checkout faster."}
           </p>
         </div>
 
-        {/* 1-Click Direct Gmail Login */}
-        <button
-          type="button"
-          onClick={handleGoogleGmailLogin}
-          disabled={gmailLoading}
-          className="w-full py-3 px-4 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 hover:border-[#6D1835] text-[#242124] text-xs font-bold flex items-center justify-center gap-2.5 shadow-2xs transition cursor-pointer"
+        {/* Direct Google OAuth 2.0 Login */}
+        <a
+          href={`/api/auth/google?next=${encodeURIComponent(redirectTo)}`}
+          className="w-full py-3 px-4 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 hover:border-[#6D1835] text-[#242124] text-xs font-bold flex items-center justify-center gap-2.5 shadow-2xs transition"
         >
           <span className="w-5 h-5 rounded-full bg-rose-50 text-rose-600 font-extrabold flex items-center justify-center">
             G
           </span>
-          <span>{gmailLoading ? "Opening Google..." : "Continue with Gmail (1-Click)"}</span>
-        </button>
+          <span>Continue with Google (Gmail)</span>
+        </a>
 
         <div className="flex items-center gap-3 text-[11px] text-stone-400">
           <div className="flex-1 h-px bg-stone-200" />

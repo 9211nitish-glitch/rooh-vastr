@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase/client";
 import {
   LayoutDashboard,
   Package,
@@ -53,10 +52,8 @@ export default function AdminLayout({
     setIsLoggingOut(true);
     try {
       await fetch("/api/admin/auth", { method: "DELETE" });
+      await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
       localStorage.removeItem("rooh_gmail_user_v1");
-      if (supabase) {
-        await supabase.auth.signOut().catch(() => {});
-      }
       window.dispatchEvent(new Event("rooh-auth-changed"));
     } finally {
       setIsLoggingOut(false);
@@ -104,6 +101,10 @@ export default function AdminLayout({
   ];
 
   const [marketingExpanded, setMarketingExpanded] = useState(true);
+
+  if (pathname === "/admin/login") {
+    return <>{children}</>;
+  }
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] flex flex-col md:flex-row text-stone-800 antialiased selection:bg-[#581426]/20 selection:text-[#581426]">

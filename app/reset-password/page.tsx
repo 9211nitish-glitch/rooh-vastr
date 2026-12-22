@@ -1,92 +1,22 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Mail, Lock, CheckCircle2, AlertCircle, KeyRound, ArrowLeft } from "lucide-react";
-import { supabase, isSupabaseReady } from "@/lib/supabase/client";
+import { Lock, CheckCircle2, AlertCircle, KeyRound, ArrowLeft } from "lucide-react";
 
 function ResetPasswordContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const isRecoveryMode = searchParams.get("mode") === "update";
+  const verifiedEmail = searchParams.get("email") || "";
+  const initialAuthError = searchParams.get("authError");
 
-  const [email, setEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [hasRecoverySession, setHasRecoverySession] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [sentMessage, setSentMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialAuthError);
   const [updatedDone, setUpdatedDone] = useState(false);
-
-  useEffect(() => {
-    if (!supabase) return;
-    const client = supabase;
-
-    const checkSession = async () => {
-      const { data } = await client.auth.getSession();
-      if (data.session?.user && isRecoveryMode) {
-        setHasRecoverySession(true);
-      }
-    };
-    const t = setTimeout(() => void checkSession(), 0);
-
-    const { data: sub } = client.auth.onAuthStateChange((event, session) => {
-      if (event === "PASSWORD_RECOVERY" || (isRecoveryMode && session?.user)) {
-        setHasRecoverySession(true);
-      }
-    });
-
-    return () => {
-      clearTimeout(t);
-      sub.subscription.unsubscribe();
-    };
-  }, [isRecoveryMode]);
-
-  const handleSendResetEmail = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setSentMessage(null);
-
-    const normalized = email.trim().toLowerCase();
-    if (!normalized || !normalized.includes("@")) {
-      setError("Please enter your registered Gmail address.");
-      return;
-    }
-    if (!normalized.endsWith("@gmail.com") && !normalized.endsWith("@googlemail.com")) {
-      setError(
-        "Password reset is restricted exclusively to verified Gmail accounts (@gmail.com)."
-      );
-      return;
-    }
-
-    if (!isSupabaseReady || !supabase) {
-      setError("Supabase Auth is not configured on this server.");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(
-        "/reset-password?mode=update"
-      )}`;
-      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(normalized, {
-        redirectTo,
-      });
-      if (resetErr) {
-        setError(resetErr.message || "Could not send password reset email.");
-        return;
-      }
-      setSentMessage(
-        `Reset link sent to ${normalized}. Open your Gmail inbox and click the secure recovery link to set a new password.`
-      );
-    } catch {
-      setError("Network error while requesting password reset.");
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,26 +30,37 @@ function ResetPasswordContent() {
       setError("Passwords do not match.");
       return;
     }
-    if (!supabase) {
-      setError("Supabase client unavailable.");
-      return;
-    }
 
     setLoading(true);
     try {
-      const { error: updErr } = await supabase.auth.updateUser({
-        password: newPassword,
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: newPassword }),
       });
-      if (updErr) {
-        setError(updErr.message || "Failed to update password.");
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        setError(data?.error || "Failed to update password.");
         return;
+      }
+
+      if (data?.email) {
+        localStorage.setItem(
+          "rooh_patron_user_v1",
+          JSON.stringify({
+            name: String(data.email).split("@")[0],
+            email: data.email,
+            signedInAt: new Date().toISOString(),
+          })
+        );
+        window.dispatchEvent(new Event("rooh-auth-changed"));
       }
       setUpdatedDone(true);
       setTimeout(() => {
         router.push("/login");
       }, 1500);
     } catch {
-      setError("Error updating password.");
+      setError("Network error while updating password.");
     } finally {
       setLoading(false);
     }
@@ -133,12 +74,12 @@ function ResetPasswordContent() {
             <KeyRound className="w-6 h-6" />
           </div>
           <h1 className="font-serif text-2xl font-bold text-[#242124]">
-            {hasRecoverySession ? "Set New Password" : "Reset Password via Gmail"}
+            {isRecoveryMode ? "Set New Password" : "Reset Password via Gmail"}
           </h1>
-          <p className="text-xs text-stone-500">
-            {hasRecoverySession
-              ? "Your Gmail recovery link is verified. Choose a strong new password."
-              : "For account security, passwords can only be reset via your registered @gmail.com inbox."}
+          <p className="text-xs text-stone-500 leading-relaxed">
+            {isRecoveryMode
+              ? `Verified Gmail (${verifiedEmail || "Google account"}). Enter your new password below.`
+              : "For account security, password reset is unlocked strictly after verifying ownership of your Gmail account via Google Sign-In."}
           </p>
         </div>
 
@@ -149,18 +90,12 @@ function ResetPasswordContent() {
           </div>
         )}
 
-        {sentMessage && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2 leading-relaxed">
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{sentMessage}</span>
-          </div>
-        )}
-
         {updatedDone ? (
-          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold text-center">
-            Password updated! Redirecting to Sign In...
+          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold text-center flex items-center justify-center gap-2">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Password updated cleanly! Redirecting to Sign In...</span>
           </div>
-        ) : hasRecoverySession ? (
+        ) : isRecoveryMode ? (
           <form onSubmit={handleUpdatePassword} className="space-y-4">
             <div>
               <label className="block text-[11px] font-bold uppercase text-stone-600 mb-1">
@@ -203,36 +138,24 @@ function ResetPasswordContent() {
               disabled={loading}
               className="w-full py-3 px-4 rounded-xl bg-[#6D1835] hover:bg-[#521327] text-white text-xs font-bold cursor-pointer disabled:opacity-70"
             >
-              {loading ? "Updating Password..." : "Save New Password"}
+              {loading ? "Saving New Password..." : "Save New Password"}
             </button>
           </form>
         ) : (
-          <form onSubmit={handleSendResetEmail} className="space-y-4">
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-stone-600 mb-1">
-                Registered Gmail Address
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-3" />
-                <input
-                  type="email"
-                  required
-                  placeholder="yourname@gmail.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-stone-300 bg-[#FAF7F2] text-xs focus:outline-none focus:border-[#6D1835]"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 px-4 rounded-xl bg-[#6D1835] hover:bg-[#521327] text-white text-xs font-bold cursor-pointer disabled:opacity-70"
+          <div className="space-y-3">
+            <a
+              href="/api/auth/google?intent=reset"
+              className="w-full py-3.5 px-4 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 hover:border-[#6D1835] text-[#242124] text-xs font-bold flex items-center justify-center gap-2.5 shadow-xs transition"
             >
-              {loading ? "Sending Gmail Reset Link..." : "Send Reset Link to Gmail"}
-            </button>
-          </form>
+              <span className="w-5 h-5 rounded-full bg-rose-50 text-rose-600 font-extrabold flex items-center justify-center">
+                G
+              </span>
+              <span>Verify Gmail via Google to Reset Password</span>
+            </a>
+            <p className="text-[11px] text-center text-stone-400">
+              No OTP delay — Google verifies your Gmail ownership immediately.
+            </p>
+          </div>
         )}
 
         <div className="pt-4 border-t border-stone-100 text-center">

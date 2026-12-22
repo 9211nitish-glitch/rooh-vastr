@@ -17,7 +17,6 @@ import {
   ShieldCheck,
   UserPlus,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase/client";
 import { DeliveryPartner, DispatchOrderRecord } from "@/lib/delivery/partners-store";
 import PorterLiveMap from "@/components/tracking/PorterLiveMap";
 import { formatPrice } from "@/lib/utils";
@@ -199,34 +198,6 @@ export default function DeliveryPartnerAppPage() {
     }, 0);
     return () => clearTimeout(t);
   }, [fetchAssignedOrders]);
-
-  const handleGoogleGmailLogin = async () => {
-    setAuthError(null);
-    if (!supabase) {
-      setAuthError("Supabase client unavailable. Use Email/Phone login below or register directly.");
-      return;
-    }
-    setAuthLoading(true);
-    try {
-      const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent("/delivery")}`;
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo,
-          queryParams: { prompt: "select_account" },
-        },
-      });
-      if (error) {
-        setAuthError(
-          `Gmail OAuth notice: ${error.message}. Aap neeche apne Gmail + Vehicle PIN se bhi direct login / join kar sakte hain.`
-        );
-      }
-    } catch {
-      setAuthError("Google OAuth start nahi ho paya — neeche Gmail/Phone se sign in karein.");
-    } finally {
-      setAuthLoading(false);
-    }
-  };
 
   const handlePartnerLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -543,9 +514,7 @@ export default function DeliveryPartnerAppPage() {
     setPartner(null);
     localStorage.removeItem(PARTNER_SESSION_KEY);
     localStorage.removeItem(GMAIL_SESSION_KEY);
-    if (supabase) {
-      await supabase.auth.signOut().catch(() => {});
-    }
+    await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
     window.dispatchEvent(new Event("rooh-auth-changed"));
   };
 
@@ -566,15 +535,13 @@ export default function DeliveryPartnerAppPage() {
           </div>
 
           {/* Direct Gmail (Google OAuth) Sign In */}
-          <button
-            type="button"
-            onClick={handleGoogleGmailLogin}
-            disabled={authLoading}
-            className="w-full py-3 px-4 rounded-2xl border border-stone-300 bg-white hover:bg-stone-50 text-xs font-bold text-[#242124] shadow-xs flex items-center justify-center gap-2.5 cursor-pointer"
+          <a
+            href="/api/auth/google?intent=delivery&next=/delivery"
+            className="w-full py-3 px-4 rounded-2xl border border-stone-300 bg-white hover:bg-stone-50 text-xs font-bold text-[#242124] shadow-xs flex items-center justify-center gap-2.5"
           >
             <GoogleIcon />
             <span>Continue with Gmail (Google Sign-In)</span>
-          </button>
+          </a>
 
           <div className="relative flex items-center py-1">
             <div className="flex-grow border-t border-stone-200" />

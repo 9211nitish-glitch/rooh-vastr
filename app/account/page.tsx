@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { useWishlist } from '@/lib/context/WishlistContext';
-import { supabase, isSupabaseReady } from '@/lib/supabase/client';
 
 interface AccountOrderItem {
   name: string;
@@ -66,7 +65,6 @@ export default function AccountPage() {
   const [loginEmailInput, setLoginEmailInput] = useState('');
   const [loginPhoneInput, setLoginPhoneInput] = useState('');
   const [oauthNotice, setOauthNotice] = useState<string | null>(null);
-  const [isConnectingGmail, setIsConnectingGmail] = useState(false);
 
   useEffect(() => {
     const loadOrders = () => {
@@ -112,34 +110,6 @@ export default function AccountPage() {
     };
   }, []);
 
-  const handleGmailSignIn = async () => {
-    setOauthNotice(null);
-    if (!isSupabaseReady || !supabase) {
-      setOauthNotice('Google OAuth requires NEXT_PUBLIC_SUPABASE_URL — use Email Sign In below.');
-      setShowLoginModal(true);
-      return;
-    }
-    setIsConnectingGmail(true);
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback?next=/account`,
-          queryParams: { prompt: 'select_account' },
-        },
-      });
-      if (error) {
-        setOauthNotice(error.message || 'Enable Google provider in Supabase Auth dashboard or sign in with Email below.');
-        setShowLoginModal(true);
-      }
-    } catch {
-      setOauthNotice('Could not start Gmail sign-in — use Email Sign In below.');
-      setShowLoginModal(true);
-    } finally {
-      setIsConnectingGmail(false);
-    }
-  };
-
   const handlePatronEmailSignIn = (e: React.FormEvent) => {
     e.preventDefault();
     if (!loginEmailInput.trim() && !loginPhoneInput.trim()) return;
@@ -160,9 +130,7 @@ export default function AccountPage() {
     localStorage.removeItem('rooh_patron_user_v1');
     setGmailUser(null);
     setPatronUser(null);
-    if (supabase) {
-      await supabase.auth.signOut().catch(() => {});
-    }
+    await fetch('/api/auth/session', { method: 'DELETE' }).catch(() => {});
     window.dispatchEvent(new Event('rooh-auth-changed'));
   };
 
@@ -227,15 +195,13 @@ export default function AccountPage() {
                   <LogIn className="w-3.5 h-3.5 text-[#6D1835]" />
                   Login / Sign Up
                 </Link>
-                <button
-                  type="button"
-                  onClick={handleGmailSignIn}
-                  disabled={isConnectingGmail}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-[#6D1835]/30 bg-[#6D1835]/5 text-xs font-semibold text-[#6D1835] hover:bg-[#6D1835] hover:text-white transition-all cursor-pointer"
+                <a
+                  href="/api/auth/google?next=/account"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-[#6D1835]/30 bg-[#6D1835]/5 text-xs font-semibold text-[#6D1835] hover:bg-[#6D1835] hover:text-white transition-all"
                 >
                   <span className="font-bold">G</span>
-                  {isConnectingGmail ? 'Connecting...' : 'Gmail 1-Click'}
-                </button>
+                  Gmail 1-Click
+                </a>
               </>
             ) : (
               <button

@@ -29,7 +29,6 @@ import { useCart } from "@/lib/context/CartContext";
 import { useWishlist } from "@/lib/context/WishlistContext";
 import { useMarket } from "@/lib/context/MarketContext";
 import { formatPrice } from "@/lib/utils";
-import { supabase } from "@/lib/supabase/client";
 import GiftFinderModal from "@/components/ai/GiftFinderModal";
 
 type NavItem = { name: string; href: string };
@@ -200,9 +199,7 @@ export default function Header() {
       localStorage.removeItem("rooh_gmail_user_v1");
       localStorage.removeItem("rooh_patron_user_v1");
       localStorage.removeItem("rooh_delivery_partner_session_v1");
-      if (supabase) {
-        await supabase.auth.signOut().catch(() => {});
-      }
+      await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
     } catch {
       // ignore
     }
