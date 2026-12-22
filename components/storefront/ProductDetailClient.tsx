@@ -20,7 +20,6 @@ import {
   Layers,
   X,
   ZoomOut,
-  Play,
   Truck,
   MapPin,
   RotateCcw,
@@ -499,30 +498,6 @@ export default function ProductDetailClient({
                 </div>
                 <div className="text-[11px] font-bold text-[#242124]">Perfect Gift</div>
                 <div className="text-[9px] text-gray-400">For every occasion</div>
-              </div>
-            </div>
-
-            {/* Video / Preview Card */}
-            <div className="relative aspect-16/7 rounded-2xl overflow-hidden border border-[#EAE0D5] bg-[#FAF4EE] shadow-xs group">
-              <Image
-                src={
-                  isApparel
-                    ? "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=800&q=80"
-                    : galleryImages[0]
-                }
-                alt={`${product.name} video preview`}
-                fill
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                className="object-cover group-hover:scale-102 transition-transform duration-500"
-              />
-              <div className="absolute inset-0 bg-black/25 flex items-center justify-center">
-                <div className="w-12 h-12 rounded-full bg-white/95 text-[#5B132B] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
-                  <Play className="w-5 h-5 fill-current ml-0.5" />
-                </div>
-              </div>
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[11px] font-bold text-gray-800 shadow-xs flex items-center gap-1.5">
-                <Play className="w-3 h-3 fill-current text-[#5B132B]" />
-                <span>Watch Product Video</span>
               </div>
             </div>
           </div>

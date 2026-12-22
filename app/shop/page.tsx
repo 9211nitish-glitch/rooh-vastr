@@ -27,13 +27,8 @@ const CATEGORY_DEFINITIONS = [
   { id: "t-shirts", label: "T-Shirts" },
   { id: "collar-tshirts", label: "Collar T-Shirts" },
   { id: "mugs", label: "Mugs" },
-  { id: "cushions", label: "Cushions" },
   { id: "keychains", label: "Keychains" },
-  { id: "frames", label: "Photo Frames" },
-  { id: "phone-cases", label: "Phone Cases" },
-  { id: "bottles", label: "Bottles" },
   { id: "hoodies", label: "Hoodies" },
-  { id: "corporate", label: "Corporate Gifts" },
 ];
 
 export const normalizeCategory = (cat: string): string => {

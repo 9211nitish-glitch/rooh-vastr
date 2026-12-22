@@ -130,10 +130,10 @@ export default function Header() {
   const categoriesNav = [
     { name: "Shop All", href: "/shop" },
     { name: "T-Shirts", href: "/shop?category=t-shirts" },
+    { name: "Collar T-Shirts", href: "/shop?category=collar-tshirts" },
     { name: "Mugs", href: "/shop?category=mugs" },
-    { name: "Cushions", href: "/shop?category=cushions" },
     { name: "Keychains", href: "/shop?category=keychains" },
-    { name: "Photo Frames", href: "/shop?category=frames" },
+    { name: "Hoodies", href: "/shop?category=hoodies" },
     { name: "Gifts by Occasion", href: "/#occasions" },
     { name: "Custom Printing", href: "/custom-printing" },
     { name: "Bulk Orders", href: "/bulk-orders" },

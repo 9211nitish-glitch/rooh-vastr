@@ -19,20 +19,20 @@ export default function CategoryCard({ category }: CategoryCardProps) {
       className="group flex flex-col items-center text-center transition-all duration-300"
     >
       {/* Rounded Square Card with warm neutral background */}
-      <div className="w-full aspect-square rounded-2xl bg-[#F4EDE6] hover:bg-[#EFE5DC] border border-[#E8DFD8] p-3 sm:p-4 flex items-center justify-center relative overflow-hidden transition-all duration-300 group-hover:shadow-md group-hover:-translate-y-1">
+      <div className="w-full aspect-square rounded-2xl bg-[#F4EDE6] hover:bg-[#EFE5DC] border border-[#E8DFD8] p-1.5 sm:p-2 flex items-center justify-center relative overflow-hidden transition-all duration-300 group-hover:shadow-md group-hover:-translate-y-1">
         {isMore ? (
           <div className="flex flex-col items-center justify-center text-stone-700 group-hover:text-[#6D1835] transition-colors">
             <LayoutGrid className="w-8 h-8 sm:w-10 sm:h-10 stroke-[1.5]" />
           </div>
         ) : (
-          <div className="relative w-full h-full">
+          <div className="relative w-full h-full rounded-xl overflow-hidden">
             <Image
               src={category.image_url || "/placeholder.jpg"}
               alt={category.name}
               fill
-              sizes="(max-width: 640px) 120px, 160px"
+              sizes="(max-width: 640px) 160px, 240px"
               loading="lazy"
-              className="object-contain mix-blend-multiply group-hover:scale-108 transition-transform duration-500"
+              className="object-cover group-hover:scale-105 transition-transform duration-500"
             />
           </div>
         )}

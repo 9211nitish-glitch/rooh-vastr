@@ -24,8 +24,8 @@ export const initialCategories: Category[] = [
     id: "cat-tshirts",
     name: "T-Shirts",
     slug: "t-shirts",
-    description: "Premium bio-washed 240 GSM organic cotton tees customized to your story",
-    image_url: "https://images.unsplash.com/photo-1576566588028-4147f3842f27?auto=format&fit=crop&w=600&q=80",
+    description: "Premium bio-washed 260 GSM oversized back-print cotton tees with clean blank fronts",
+    image_url: "/images/products/tees/moon-child-halftone-tee/black-heavy.webp",
     display_order: 1,
     is_featured: true,
     is_active: true,
@@ -35,7 +35,7 @@ export const initialCategories: Category[] = [
     name: "Collar T-Shirts",
     slug: "collar-tshirts",
     description: "Executive honeycomb pique polo and knit collared tees with custom crest embroidery",
-    image_url: "https://images.unsplash.com/photo-1586363104862-3a5e2ab60d99?auto=format&fit=crop&w=600&q=80",
+    image_url: "/images/categories/collar-tshirt.webp",
     display_order: 2,
     is_featured: true,
     is_active: true,
@@ -44,8 +44,8 @@ export const initialCategories: Category[] = [
     id: "cat-mugs",
     name: "Mugs",
     slug: "mugs",
-    description: "Personalized ceramic, heat-reveal magic and sculpted heart-handle keepsake mugs",
-    image_url: "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80",
+    description: "Personalized sublimation-printed ceramic and heat-reveal magic keepsake mugs",
+    image_url: "/images/categories/printed-mug.webp",
     display_order: 3,
     is_featured: true,
     is_active: true,
@@ -54,8 +54,8 @@ export const initialCategories: Category[] = [
     id: "cat-keychains",
     name: "Keychains",
     slug: "keychains",
-    description: "Laser engraved Spotify acrylics, full-grain leather & titanium coordinates keychains",
-    image_url: "https://images.unsplash.com/photo-1614064641938-3bbee52942c7?auto=format&fit=crop&w=600&q=80",
+    description: "Glossy sublimation-printed photo keychains & personalized metal keepsakes",
+    image_url: "/images/categories/sublimation-keychain.webp",
     display_order: 4,
     is_featured: true,
     is_active: true,
@@ -64,60 +64,10 @@ export const initialCategories: Category[] = [
     id: "cat-hoodies",
     name: "Hoodies",
     slug: "hoodies",
-    description: "380 GSM brushed fleece winter hoodies with custom Roman numeral date embroidery",
-    image_url: "https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=600&q=80",
+    description: "380 GSM brushed fleece hoodies featuring high-definition DTF & sublimation back prints",
+    image_url: "/images/categories/printed-hoodie.webp",
     display_order: 5,
     is_featured: true,
-    is_active: true,
-  },
-  {
-    id: "cat-cushions",
-    name: "Cushions",
-    slug: "cushions",
-    description: "Plush micro-velvet & satin custom memory cushions with micro-fillers",
-    image_url: "https://images.unsplash.com/photo-1584100936595-c0654b55a2e2?auto=format&fit=crop&w=600&q=80",
-    display_order: 6,
-    is_featured: true,
-    is_active: true,
-  },
-  {
-    id: "cat-frames",
-    name: "Photo Frames",
-    slug: "photo-frames",
-    description: "Museum-grade natural wooden frames & magnetic acrylic memory blocks",
-    image_url: "https://images.unsplash.com/photo-1513519245088-0e12902e5a38?auto=format&fit=crop&w=600&q=80",
-    display_order: 7,
-    is_featured: true,
-    is_active: true,
-  },
-  {
-    id: "cat-bottles",
-    name: "Bottles",
-    slug: "bottles",
-    description: "Digital smart LED temperature vacuum flasks and personalized insulated sippers",
-    image_url: "https://images.unsplash.com/photo-1544816155-12df9643f363?auto=format&fit=crop&w=600&q=80",
-    display_order: 8,
-    is_featured: true,
-    is_active: true,
-  },
-  {
-    id: "cat-phone-cases",
-    name: "Phone Cases",
-    slug: "phone-cases",
-    description: "Durable shockproof snap cases with vibrant HD designer art",
-    image_url: "https://images.unsplash.com/photo-1586105251261-72a756497a11?auto=format&fit=crop&w=600&q=80",
-    display_order: 9,
-    is_featured: false,
-    is_active: true,
-  },
-  {
-    id: "cat-corporate",
-    name: "Corporate Gifts",
-    slug: "corporate-gifts",
-    description: "Branded gift boxes, premium stationery hampers and employee welcome kits",
-    image_url: "https://images.unsplash.com/photo-1549465220-1a8b9238cd48?auto=format&fit=crop&w=600&q=80",
-    display_order: 10,
-    is_featured: false,
     is_active: true,
   },
 ];
@@ -1099,11 +1049,19 @@ export function saveStoredProducts(products: Product[]): void {
   }
 }
 
+const CATEGORIES_SYNC_KEY = "rooh_categories_v2_synced";
+
 export function getStoredCategories(): Category[] {
   if (typeof window === "undefined") return initialCategories;
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.CATEGORIES);
-    if (raw === null) return initialCategories;
+    if (raw === null || !localStorage.getItem(CATEGORIES_SYNC_KEY)) {
+      localStorage.setItem(CATEGORIES_SYNC_KEY, "1");
+      if (raw !== null) {
+        localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(initialCategories));
+      }
+      return initialCategories;
+    }
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : initialCategories;
   } catch {
