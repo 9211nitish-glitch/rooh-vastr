@@ -4,22 +4,18 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { 
-  User, 
   Package, 
   Heart, 
   MapPin, 
   Settings, 
-  Clock, 
   CheckCircle2, 
   Sparkles, 
   MessageCircle, 
-  ArrowRight,
-  ExternalLink,
-  ShieldCheck,
   ShoppingBag
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { useWishlist } from '@/lib/context/WishlistContext';
+import { supabase, isSupabaseReady } from '@/lib/supabase/client';
 
 interface AccountOrderItem {
   name: string;
@@ -52,6 +48,13 @@ export default function AccountPage() {
   const [activeTab, setActiveTab] = useState<'orders' | 'proofs' | 'addresses' | 'settings'>('orders');
   const { wishlistCount } = useWishlist();
   const [orders, setOrders] = useState<AccountOrderRecord[]>([]);
+  const [gmailUser, setGmailUser] = useState<{
+    email: string;
+    name?: string;
+    avatar?: string;
+  } | null>(null);
+  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
+  const [isConnectingGmail, setIsConnectingGmail] = useState(false);
 
   useEffect(() => {
     const loadOrders = () => {
@@ -61,10 +64,17 @@ export default function AccountPage() {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) {
             setOrders(parsed);
-            return;
+          } else {
+            setOrders([]);
           }
+        } else {
+          setOrders([]);
         }
-        setOrders([]);
+        const savedGmail = localStorage.getItem('rooh_gmail_user_v1');
+        if (savedGmail) {
+          const parsedUser = JSON.parse(savedGmail);
+          if (parsedUser?.email) setGmailUser(parsedUser);
+        }
       } catch {
         setOrders([]);
       }
@@ -77,12 +87,44 @@ export default function AccountPage() {
     };
   }, []);
 
+  const handleGmailSignIn = async () => {
+    setOauthNotice(null);
+    if (!isSupabaseReady || !supabase) {
+      setOauthNotice('Google OAuth requires NEXT_PUBLIC_SUPABASE_URL to be configured.');
+      return;
+    }
+    setIsConnectingGmail(true);
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=/account`,
+        },
+      });
+      if (error) {
+        setOauthNotice(error.message || 'Enable Google provider in Supabase Auth dashboard.');
+      }
+    } catch {
+      setOauthNotice('Could not start Gmail sign-in. Try again.');
+    } finally {
+      setIsConnectingGmail(false);
+    }
+  };
+
+  const handleSignOutGmail = async () => {
+    localStorage.removeItem('rooh_gmail_user_v1');
+    setGmailUser(null);
+    if (supabase) {
+      await supabase.auth.signOut().catch(() => {});
+    }
+  };
+
   // Account profile summary
   const user = {
-    name: 'Rooh Vastr Patron',
-    email: 'care@roohvastr.in',
+    name: gmailUser?.name || 'Rooh Vastr Patron',
+    email: gmailUser?.email || 'care@roohvastr.in',
     phone: '+91 96548 61504',
-    memberTier: 'Rooh Heritage Patron',
+    memberTier: gmailUser ? 'Verified Gmail Patron' : 'Rooh Heritage Patron',
     memberSince: '2026',
   };
 
@@ -122,7 +164,26 @@ export default function AccountPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 self-stretch md:self-auto">
+          <div className="flex flex-wrap items-center gap-3 self-stretch md:self-auto">
+            {!gmailUser ? (
+              <button
+                type="button"
+                onClick={handleGmailSignIn}
+                disabled={isConnectingGmail}
+                className="flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-stone-300 bg-white text-xs font-semibold text-[#242124] hover:border-[#6D1835] hover:text-[#6D1835] transition-all cursor-pointer"
+              >
+                <span className="font-bold text-rose-600">G</span>
+                {isConnectingGmail ? 'Connecting Gmail...' : 'Sign in with Gmail'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSignOutGmail}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-full border border-emerald-200 bg-emerald-50 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-all cursor-pointer"
+              >
+                Gmail Connected · Sign Out
+              </button>
+            )}
             <Link
               href="/wishlist"
               className="flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-stone-200 bg-[#FAF7F2] text-xs font-semibold uppercase tracking-wider text-[#242124] hover:border-[#6D1835] hover:text-[#6D1835] transition-all"
@@ -139,6 +200,12 @@ export default function AccountPage() {
             </Link>
           </div>
         </div>
+
+        {oauthNotice && (
+          <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            {oauthNotice}
+          </div>
+        )}
 
         {/* Tab Navigation & Content */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

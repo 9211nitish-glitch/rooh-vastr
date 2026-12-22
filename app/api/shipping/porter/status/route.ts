@@ -8,6 +8,7 @@ import {
   savePorterBooking,
   updatePorterBookingStatus,
 } from "@/lib/shipping/tracking-store";
+import { getDispatchOrder } from "@/lib/delivery/partners-store";
 
 function mapPorterApiStatus(raw: string): PorterTrackingStatus {
   const s = (raw || "").toLowerCase();
@@ -28,6 +29,12 @@ export async function GET(req: NextRequest) {
   }
 
   let booking = getPorterBooking(orderId);
+  if (!booking) {
+    const dispatchRec = await getDispatchOrder(orderId);
+    if (dispatchRec?.readyToDeliver && dispatchRec.booking) {
+      booking = savePorterBooking(dispatchRec.booking);
+    }
+  }
   if (!booking) {
     return NextResponse.json({ found: false, booking: null });
   }

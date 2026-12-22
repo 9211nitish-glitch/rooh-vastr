@@ -12,6 +12,7 @@ import {
   ChevronRight,
   ShieldCheck,
   MapPin,
+  Clock,
 } from "lucide-react";
 import PorterLiveMap from "@/components/tracking/PorterLiveMap";
 import {
@@ -37,6 +38,11 @@ interface StoredOrder {
   courier_name?: string;
   tracking_id?: string;
   delivery_mode?: string;
+  dispatch_mode?: "self" | "partner" | "porter" | null;
+  ready_to_deliver?: boolean;
+  assigned_partner_id?: string;
+  assigned_partner_name?: string;
+  assigned_partner_phone?: string;
   placed_at?: string;
   items?: Array<{ name: string; quantity?: number }>;
   porter_quote?: PorterQuoteResult | null;
@@ -55,6 +61,10 @@ interface TrackedOrderView {
   tracking_number?: string;
   estimated_delivery: string;
   current_step: number;
+  ready_to_deliver?: boolean;
+  dispatch_mode?: "self" | "partner" | "porter" | null;
+  assigned_partner_name?: string;
+  assigned_partner_phone?: string;
   porter_booking?: PorterBookingRecord | null;
 }
 
@@ -114,7 +124,15 @@ function TrackOrderContent() {
       );
 
       if (foundOrder) {
-        const activeBooking = serverBooking || foundOrder.porter_booking || null;
+        const isDispatched =
+          Boolean(serverBooking) ||
+          foundOrder.ready_to_deliver === true ||
+          foundOrder.status === "shipped" ||
+          foundOrder.status === "delivered";
+
+        const activeBooking = isDispatched
+          ? serverBooking || foundOrder.porter_booking || null
+          : null;
         const mergedOrder: StoredOrder = { ...foundOrder, porter_booking: activeBooking };
         const derived = deriveOrderStep(mergedOrder);
         const itemCount = foundOrder.items?.length || 0;
@@ -140,10 +158,15 @@ function TrackOrderContent() {
               }
             : null);
 
+        // Gate Live Map: only show once Admin marks Ready to Deliver / Dispatched
         if (
+          isDispatched &&
           !resolvedBooking &&
           dropPoint &&
           (foundOrder.delivery_mode === "porter_hyperlocal" ||
+            foundOrder.dispatch_mode === "self" ||
+            foundOrder.dispatch_mode === "partner" ||
+            foundOrder.dispatch_mode === "porter" ||
             foundOrder.courier_name?.toLowerCase().includes("porter") ||
             Boolean(foundOrder.porter_quote) ||
             isDelhiNcrPincode(pin))
@@ -153,17 +176,24 @@ function TrackOrderContent() {
               ? 100
               : foundOrder.status === "shipped"
               ? 62
-              : 18;
+              : 24;
           const distKm =
             foundOrder.porter_quote?.distanceKm && foundOrder.porter_quote.distanceKm > 0
               ? foundOrder.porter_quote.distanceKm
               : haversineKm(originPoint, dropPoint);
+          const carrierLabel =
+            foundOrder.dispatch_mode === "self"
+              ? "Rooh Vastr Self Delivery (Studio Direct)"
+              : foundOrder.dispatch_mode === "partner"
+              ? `Delivery Partner (${foundOrder.assigned_partner_name || "Assigned Rider"})`
+              : foundOrder.courier_name || "Porter Hyperlocal (2-Wheeler)";
+
           resolvedBooking = {
             orderId: foundOrder.id,
-            porterOrderId: foundOrder.tracking_id || `PRT-NCR-${foundOrder.id.slice(-4)}`,
-            trackingId: foundOrder.tracking_id || `PRT-NCR-${foundOrder.id.slice(-4)}`,
+            porterOrderId: foundOrder.tracking_id || `RV-TRK-${foundOrder.id.slice(-4)}`,
+            trackingId: foundOrder.tracking_id || `RV-TRK-${foundOrder.id.slice(-4)}`,
             providerMode: "sandbox",
-            carrierName: foundOrder.courier_name || "Porter Hyperlocal (2-Wheeler)",
+            carrierName: carrierLabel,
             vehicleType: "2-Wheeler Bike",
             status:
               foundOrder.status === "delivered"
@@ -175,8 +205,8 @@ function TrackOrderContent() {
               foundOrder.status === "delivered"
                 ? "Delivered Successfully"
                 : foundOrder.status === "shipped"
-                ? "Rider On The Way (Delhi NCR)"
-                : "Confirmed Route Preview (Awaiting Pickup)",
+                ? "Rider On The Way (Live Route)"
+                : "Ready to Deliver — Rider Assigned",
             progressPercent: progress,
             fareInr: foundOrder.porter_quote?.fareInr ?? 65,
             distanceKm: distKm,
@@ -190,9 +220,12 @@ function TrackOrderContent() {
               label: foundOrder.shipping_address || dropPoint.label,
             },
             riderPoint: interpolateRiderPoint(originPoint, dropPoint, progress),
-            riderName: foundOrder.status === "shipped" ? "Rajesh Kumar" : "Studio Dispatch Queue",
-            riderPhone: "+91 98110 44210",
-            riderVehicle: foundOrder.status === "shipped" ? "DL 3S CR 4821" : "Assigned on Dispatch",
+            riderName:
+              foundOrder.assigned_partner_name ||
+              (foundOrder.dispatch_mode === "self" ? "Studio Admin Direct" : "Assigned Rider"),
+            riderPhone: foundOrder.assigned_partner_phone || "+91 96548 61504",
+            riderVehicle:
+              foundOrder.dispatch_mode === "self" ? "Studio Express" : "DL 3S CR 4821",
             updatedAt: new Date().toISOString(),
             events: [
               {
@@ -207,7 +240,7 @@ function TrackOrderContent() {
                     ? "Delivered at doorstep"
                     : foundOrder.status === "shipped"
                     ? "Rider picked up package & is en route"
-                    : `Delivery route pinned to ${foundOrder.shipping_address || dropPoint.label}`,
+                    : `Ready to Deliver — assigned to ${foundOrder.assigned_partner_name || carrierLabel}`,
                 timestamp: new Date().toISOString(),
               },
             ],
@@ -223,22 +256,34 @@ function TrackOrderContent() {
           }`,
           shipping_address: foundOrder.shipping_address,
           placed_at: new Date(foundOrder.placed_at || Date.now()).toLocaleDateString("en-IN"),
-          status: resolvedBooking?.statusLabel || derived.statusLabel,
+          status: isDispatched
+            ? resolvedBooking?.statusLabel || derived.statusLabel
+            : "Order Confirmed — Preparing at Studio",
           carrier:
-            resolvedBooking?.carrierName || foundOrder.courier_name || "Express Courier",
+            resolvedBooking?.carrierName ||
+            foundOrder.courier_name ||
+            (isDispatched ? "Express Delivery" : "Pending Admin Ready-to-Deliver"),
           tracking_number:
-            resolvedBooking?.porterOrderId || foundOrder.tracking_id || "Assigned on dispatch",
+            resolvedBooking?.porterOrderId ||
+            foundOrder.tracking_id ||
+            (isDispatched ? "Assigned" : "Activates on Ready to Deliver"),
           estimated_delivery: resolvedBooking
             ? resolvedBooking.status === "delivered"
               ? "Delivered Today"
-              : `~${resolvedBooking.etaMins} mins (Same-Day Porter NCR)`
-            : isDelhiNcrPincode(pin)
-            ? "Same-Day Porter NCR"
-            : "Within 3-5 Business Days",
-          current_step: resolvedBooking
-            ? getPorterStatusMeta(resolvedBooking.status).step
+              : `~${resolvedBooking.etaMins} mins (Live Route)`
+            : isDispatched
+            ? "Dispatch Active"
+            : "Awaiting Studio Dispatch",
+          current_step: isDispatched
+            ? resolvedBooking
+              ? getPorterStatusMeta(resolvedBooking.status).step
+              : derived.step
             : derived.step,
-          porter_booking: resolvedBooking,
+          ready_to_deliver: isDispatched,
+          dispatch_mode: foundOrder.dispatch_mode || null,
+          assigned_partner_name: foundOrder.assigned_partner_name,
+          assigned_partner_phone: foundOrder.assigned_partner_phone,
+          porter_booking: isDispatched ? resolvedBooking : null,
         });
         return;
       }
@@ -487,14 +532,38 @@ function TrackOrderContent() {
                   </div>
                 </div>
 
-                {/* Live Porter Map (Visible for NCR Porter Dispatches) */}
-                {trackedResult.porter_booking && (
+                {/* Live Porter / Delivery Partner Map (Gated: only active after Ready-to-Deliver) */}
+                {trackedResult.porter_booking ? (
                   <PorterLiveMap
                     booking={trackedResult.porter_booking}
                     onRefresh={handleRefreshLiveTracking}
                     isRefreshing={isRefreshingMap}
                   />
-                )}
+                ) : trackedResult.type === "order" ? (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                        <Clock className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-amber-950">
+                          Live Route Map Activates When Order is Ready to Deliver
+                        </p>
+                        <p className="text-[11px] text-amber-800 mt-1 leading-relaxed">
+                          Your order is currently being packed &amp; inspected at Rooh Vastr Studio. As soon as Admin marks it <strong>Ready to Deliver</strong> (via Self Delivery, assigned Delivery Partner, or Porter), live street tracking will appear right here.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRefreshLiveTracking}
+                      disabled={isRefreshingMap}
+                      className="shrink-0 px-3.5 py-2 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-100 transition-colors cursor-pointer"
+                    >
+                      {isRefreshingMap ? "Checking..." : "Refresh Status"}
+                    </button>
+                  </div>
+                ) : null}
 
                 {/* Stepper Timeline */}
                 <div className="py-2">

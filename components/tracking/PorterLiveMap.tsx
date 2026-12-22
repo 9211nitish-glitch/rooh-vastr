@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   MapPin,
   Navigation,
@@ -9,9 +9,8 @@ import {
   ExternalLink,
   RefreshCw,
   Clock,
-  ZoomIn,
-  ZoomOut,
   CheckCircle2,
+  Crosshair,
 } from "lucide-react";
 import { PorterBookingRecord } from "@/lib/shipping/porter";
 
@@ -21,46 +20,226 @@ interface PorterLiveMapProps {
   isRefreshing?: boolean;
 }
 
+type LatLngTuple = [number, number];
+
 export default function PorterLiveMap({
   booking,
   onRefresh,
   isRefreshing = false,
 }: PorterLiveMapProps) {
-  const [zoom, setZoom] = useState(1);
-  const [mapMode, setMapMode] = useState<"radar" | "google">("radar");
+  const [mapMode, setMapMode] = useState<"street" | "google">("street");
+  const [routePoints, setRoutePoints] = useState<LatLngTuple[] | null>(null);
+  const [mapReady, setMapReady] = useState(false);
 
-  const projected = useMemo(() => {
-    const pts = [booking.pickupPoint, booking.dropPoint, booking.riderPoint];
-    const lats = pts.map((p) => p.lat);
-    const lngs = pts.map((p) => p.lng);
-
-    const minLat = Math.min(...lats);
-    const maxLat = Math.max(...lats);
-    const minLng = Math.min(...lngs);
-    const maxLng = Math.max(...lngs);
-
-    const padLat = Math.max(0.02, (maxLat - minLat) * 0.35);
-    const padLng = Math.max(0.025, (maxLng - minLng) * 0.35);
-
-    const latSpan = maxLat - minLat + padLat * 2;
-    const lngSpan = maxLng - minLng + padLng * 2;
-
-    const toSvg = (lat: number, lng: number) => ({
-      x: ((lng - (minLng - padLng)) / lngSpan) * 600,
-      y: (1 - (lat - (minLat - padLat)) / latSpan) * 320,
-    });
-
-    const pickup = toSvg(booking.pickupPoint.lat, booking.pickupPoint.lng);
-    const drop = toSvg(booking.dropPoint.lat, booking.dropPoint.lng);
-    const rider = toSvg(booking.riderPoint.lat, booking.riderPoint.lng);
-    const ctrlX = (pickup.x + drop.x) / 2 + (drop.y - pickup.y) * 0.14;
-    const ctrlY = (pickup.y + drop.y) / 2 - (drop.x - pickup.x) * 0.14;
-
-    return { pickup, drop, rider, ctrlX, ctrlY };
-  }, [booking]);
+  const mapContainerRef = useRef<HTMLDivElement>(null);
+  const leafletMapRef = useRef<import("leaflet").Map | null>(null);
+  const layersGroupRef = useRef<import("leaflet").LayerGroup | null>(null);
+  const hasFittedBoundsRef = useRef<string>("");
 
   const googleMapsDirectionsUrl = `https://www.google.com/maps/dir/?api=1&origin=${booking.pickupPoint.lat},${booking.pickupPoint.lng}&destination=${booking.dropPoint.lat},${booking.dropPoint.lng}&travelmode=two_wheeler`;
   const googleMapsEmbedUrl = `https://maps.google.com/maps?q=${booking.dropPoint.lat},${booking.dropPoint.lng}&z=15&output=embed`;
+
+  // Fetch actual driving road geometry from OSRM (Pickup -> Rider -> Drop)
+  const routeKey = useMemo(
+    () =>
+      `${booking.pickupPoint.lat.toFixed(4)},${booking.pickupPoint.lng.toFixed(4)}->${booking.dropPoint.lat.toFixed(4)},${booking.dropPoint.lng.toFixed(4)}`,
+    [
+      booking.pickupPoint.lat,
+      booking.pickupPoint.lng,
+      booking.dropPoint.lat,
+      booking.dropPoint.lng,
+    ]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const fetchRoadRoute = async () => {
+      try {
+        const url = `https://router.project-osrm.org/route/v1/driving/${booking.pickupPoint.lng},${booking.pickupPoint.lat};${booking.dropPoint.lng},${booking.dropPoint.lat}?overview=full&geometries=geojson`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+        const coords = data?.routes?.[0]?.geometry?.coordinates;
+        if (!cancelled && Array.isArray(coords) && coords.length >= 2) {
+          const mapped: LatLngTuple[] = coords.map((c: [number, number]) => [c[1], c[0]]);
+          setRoutePoints(mapped);
+        }
+      } catch {
+        // Fallback straight segment still draws cleanly
+      }
+    };
+    void fetchRoadRoute();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    routeKey,
+    booking.pickupPoint.lat,
+    booking.pickupPoint.lng,
+    booking.dropPoint.lat,
+    booking.dropPoint.lng,
+  ]);
+
+  // Initialize Leaflet interactive street map (CARTO Voyager clean road tiles)
+  useEffect(() => {
+    if (mapMode !== "street" || !mapContainerRef.current) return;
+    let isMounted = true;
+
+    const initMap = async () => {
+      const L = (await import("leaflet")).default;
+      if (!isMounted || !mapContainerRef.current) return;
+
+      if (!leafletMapRef.current) {
+        const map = L.map(mapContainerRef.current, {
+          center: [booking.riderPoint.lat, booking.riderPoint.lng],
+          zoom: 13,
+          zoomControl: true,
+          attributionControl: true,
+        });
+
+        L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+          attribution: "&copy; OpenStreetMap &copy; CARTO",
+          subdomains: "abcd",
+          maxZoom: 19,
+        }).addTo(map);
+
+        layersGroupRef.current = L.layerGroup().addTo(map);
+        leafletMapRef.current = map;
+        setMapReady(true);
+      }
+
+      const map = leafletMapRef.current;
+      const group = layersGroupRef.current;
+      if (!map || !group) return;
+
+      group.clearLayers();
+
+      const pickupLL: LatLngTuple = [booking.pickupPoint.lat, booking.pickupPoint.lng];
+      const dropLL: LatLngTuple = [booking.dropPoint.lat, booking.dropPoint.lng];
+      const riderLL: LatLngTuple = [booking.riderPoint.lat, booking.riderPoint.lng];
+
+      // Full road route (dashed burgundy) + Active travelled path (solid emerald)
+      const fullPath = routePoints && routePoints.length >= 2 ? routePoints : [pickupLL, dropLL];
+      L.polyline(fullPath, {
+        color: "#6D1835",
+        weight: 4,
+        opacity: 0.72,
+        dashArray: "8 8",
+      }).addTo(group);
+
+      L.polyline([pickupLL, riderLL], {
+        color: "#059669",
+        weight: 5,
+        opacity: 0.9,
+      }).addTo(group);
+
+      // 1. Studio Pickup Marker
+      const pickupIcon = L.divIcon({
+        className: "rooh-map-pin",
+        html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
+          <div style="background:#6D1835;color:#fff;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.28);border:1.5px solid #fff;">Studio Pickup</div>
+          <div style="width:12px;height:12px;border-radius:999px;background:#6D1835;border:2.5px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,0.3);margin-top:2px;"></div>
+        </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      L.marker(pickupLL, { icon: pickupIcon })
+        .bindPopup(`<b>Pickup Hub</b><br/>${booking.pickupPoint.label}`)
+        .addTo(group);
+
+      // 2. Customer Drop Marker
+      const dropIcon = L.divIcon({
+        className: "rooh-map-pin",
+        html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,0);">
+          <div style="width:14px;height:14px;border-radius:999px;background:#0F766E;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>
+          <div style="background:#0F766E;color:#fff;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.28);border:1.5px solid #fff;margin-top:3px;">Drop (${booking.dropPoint.pincode || "Customer"})</div>
+        </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      L.marker(dropLL, { icon: dropIcon })
+        .bindPopup(`<b>Delivery Location</b><br/>${booking.dropPoint.label}`)
+        .addTo(group);
+
+      // 3. Live Delivery Rider Marker (pulsing emerald pin)
+      const riderFirst = (booking.riderName || "Rider").split(" ")[0];
+      const riderIcon = L.divIcon({
+        className: "rooh-map-pin",
+        html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);z-index:500;">
+          <div style="background:#059669;color:#fff;padding:3px 9px;border-radius:999px;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 3px 10px rgba(5,150,105,0.45);border:1.5px solid #fff;margin-bottom:3px;">🛵 ${riderFirst} (${booking.progressPercent}%)</div>
+          <div style="width:20px;height:20px;border-radius:999px;background:#059669;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;border:3px solid #fff;box-shadow:0 0 0 6px rgba(16,185,129,0.25);">R</div>
+        </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      L.marker(riderLL, { icon: riderIcon, zIndexOffset: 600 })
+        .bindPopup(
+          `<b>${booking.riderName}</b><br/>${booking.vehicleType} (${booking.riderVehicle})<br/>Status: ${booking.statusLabel}`
+        )
+        .addTo(group);
+
+      if (hasFittedBoundsRef.current !== `${booking.orderId}:${routeKey}`) {
+        const bounds = L.latLngBounds([pickupLL, dropLL, riderLL]);
+        map.fitBounds(bounds, { padding: [52, 52], maxZoom: 15 });
+        hasFittedBoundsRef.current = `${booking.orderId}:${routeKey}`;
+      }
+    };
+
+    void initMap();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [
+    mapMode,
+    booking.orderId,
+    booking.pickupPoint.lat,
+    booking.pickupPoint.lng,
+    booking.pickupPoint.label,
+    booking.dropPoint.lat,
+    booking.dropPoint.lng,
+    booking.dropPoint.label,
+    booking.dropPoint.pincode,
+    booking.riderPoint.lat,
+    booking.riderPoint.lng,
+    booking.riderName,
+    booking.vehicleType,
+    booking.riderVehicle,
+    booking.statusLabel,
+    booking.progressPercent,
+    routeKey,
+    routePoints,
+  ]);
+
+  // Destroy Leaflet instance cleanly when switching to Google tab or unmounting
+  useEffect(() => {
+    if (mapMode !== "street" && leafletMapRef.current) {
+      leafletMapRef.current.remove();
+      leafletMapRef.current = null;
+      layersGroupRef.current = null;
+      hasFittedBoundsRef.current = "";
+    }
+  }, [mapMode]);
+
+  useEffect(() => {
+    return () => {
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleFitFullRoute = async () => {
+    if (!leafletMapRef.current) return;
+    const L = (await import("leaflet")).default;
+    const bounds = L.latLngBounds([
+      [booking.pickupPoint.lat, booking.pickupPoint.lng],
+      [booking.dropPoint.lat, booking.dropPoint.lng],
+      [booking.riderPoint.lat, booking.riderPoint.lng],
+    ]);
+    leafletMapRef.current.fitBounds(bounds, { padding: [52, 52], maxZoom: 15 });
+  };
 
   return (
     <div className="rounded-3xl border border-stone-200 bg-white overflow-hidden shadow-xs">
@@ -74,12 +253,12 @@ export default function PorterLiveMap({
             <div className="text-xs font-bold flex items-center gap-2">
               <span>{booking.carrierName}</span>
               <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-wider bg-white/15 text-amber-200">
-                {booking.providerMode === "live_api" ? "Live Porter API" : "NCR Sandbox Preview"}
+                {booking.providerMode === "live_api" ? "Live GPS" : "Ready Dispatch"}
               </span>
             </div>
             <div className="text-[11px] text-white/75">
               ID: <span className="font-mono font-bold text-white">{booking.porterOrderId}</span> •{" "}
-              {booking.distanceKm} km route
+              {booking.distanceKm} km road route
             </div>
           </div>
         </div>
@@ -108,8 +287,8 @@ export default function PorterLiveMap({
         </div>
       </div>
 
-      {/* Interactive Google Map + Live Rider Radar */}
-      <div className="relative h-72 sm:h-80 bg-[#F4EFE8] overflow-hidden select-none">
+      {/* Real Interactive Street Map Canvas */}
+      <div className="relative h-80 sm:h-96 bg-[#F4EFE8] overflow-hidden">
         {mapMode === "google" ? (
           <iframe
             title={`Google Maps Route for Order ${booking.orderId}`}
@@ -119,120 +298,18 @@ export default function PorterLiveMap({
             referrerPolicy="no-referrer-when-downgrade"
           />
         ) : (
-          <svg
-            viewBox="0 0 600 320"
-            className="w-full h-full transition-transform duration-300"
-            style={{ transform: `scale(${zoom})`, transformOrigin: "center center" }}
-          >
-          {/* NCR Grid & Roads Backdrop */}
-          <defs>
-            <pattern id="ncrGrid" width="40" height="40" patternUnits="userSpaceOnUse">
-              <path
-                d="M 40 0 L 0 0 0 40"
-                fill="none"
-                stroke="#E4DDD3"
-                strokeWidth="1"
-              />
-            </pattern>
-          </defs>
-          <rect width="600" height="320" fill="url(#ncrGrid)" />
-
-          {/* Arterial NCR Ring Road / Highway Style Lines */}
-          <path
-            d="M 0 245 Q 240 190 600 115"
-            fill="none"
-            stroke="#FFFFFF"
-            strokeWidth="8"
-            opacity="0.85"
-          />
-          <path
-            d="M 120 0 Q 260 155 470 320"
-            fill="none"
-            stroke="#FFFFFF"
-            strokeWidth="6"
-            opacity="0.75"
-          />
-          <path
-            d="M 40 70 Q 320 40 560 225"
-            fill="none"
-            stroke="#E7DFD3"
-            strokeWidth="5"
-          />
-
-          {/* Full Planned Route Dashed Line */}
-          <path
-            d={`M ${projected.pickup.x} ${projected.pickup.y} Q ${projected.ctrlX} ${projected.ctrlY} ${projected.drop.x} ${projected.drop.y}`}
-            fill="none"
-            stroke="#94A3B8"
-            strokeWidth="3.5"
-            strokeDasharray="8 6"
-          />
-
-          {/* Active Travelled Route Line */}
-          <line
-            x1={projected.pickup.x}
-            y1={projected.pickup.y}
-            x2={projected.rider.x}
-            y2={projected.rider.y}
-            stroke="#10B981"
-            strokeWidth="4"
-            strokeLinecap="round"
-          />
-
-          {/* Studio Pickup Pin */}
-          <g transform={`translate(${projected.pickup.x}, ${projected.pickup.y})`}>
-            <circle r="11" fill="#6D1835" stroke="#FFFFFF" strokeWidth="3" />
-            <circle r="3.5" fill="#FFFFFF" />
-            <rect x="-52" y="-32" width="104" height="18" rx="6" fill="#242124" opacity="0.9" />
-            <text
-              x="0"
-              y="-20"
-              textAnchor="middle"
-              fill="#FFFFFF"
-              fontSize="9"
-              fontWeight="bold"
-            >
-              Studio Hub (Pickup)
-            </text>
-          </g>
-
-          {/* Customer Drop Pin */}
-          <g transform={`translate(${projected.drop.x}, ${projected.drop.y})`}>
-            <circle r="12" fill="#0F766E" stroke="#FFFFFF" strokeWidth="3" />
-            <circle r="4" fill="#FFFFFF" />
-            <rect x="-54" y="16" width="108" height="18" rx="6" fill="#0F766E" opacity="0.95" />
-            <text
-              x="0"
-              y="28"
-              textAnchor="middle"
-              fill="#FFFFFF"
-              fontSize="9"
-              fontWeight="bold"
-            >
-              Your Drop ({booking.dropPoint.pincode || "NCR"})
-            </text>
-          </g>
-
-          {/* Live Pulsing Porter Rider Pin */}
-          <g transform={`translate(${projected.rider.x}, ${projected.rider.y})`}>
-            <circle r="22" fill="#10B981" opacity="0.22">
-              <animate attributeName="r" values="14;26;14" dur="2s" repeatCount="indefinite" />
-              <animate attributeName="opacity" values="0.35;0.08;0.35" dur="2s" repeatCount="indefinite" />
-            </circle>
-            <circle r="12" fill="#059669" stroke="#FFFFFF" strokeWidth="3" />
-            <text x="0" y="3.5" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontWeight="bold">
-              P
-            </text>
-            <rect x="-52" y="-34" width="104" height="18" rx="9" fill="#059669" />
-            <text x="0" y="-22" textAnchor="middle" fill="#FFFFFF" fontSize="9" fontWeight="bold">
-              Porter Rider ({booking.progressPercent}%)
-            </text>
-          </g>
-        </svg>
+          <>
+            <div ref={mapContainerRef} className="w-full h-full z-0" />
+            {!mapReady && (
+              <div className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-stone-600 bg-[#F4EFE8]">
+                Loading live street map...
+              </div>
+            )}
+          </>
         )}
 
-        {/* Top Left Live Status Pill */}
-        <div className="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-xs border border-stone-200 shadow-sm flex items-center gap-2 text-[11px] font-bold text-[#242124]">
+        {/* Top Right Live Status Pill (top-left kept free for Leaflet +/- zoom) */}
+        <div className="absolute top-3 right-3 z-[450] px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-xs border border-stone-200 shadow-sm flex items-center gap-2 text-[11px] font-bold text-[#242124]">
           <span
             className={`w-2 h-2 rounded-full ${
               booking.status === "delivered"
@@ -243,19 +320,19 @@ export default function PorterLiveMap({
           <span>{booking.statusLabel}</span>
         </div>
 
-        {/* Bottom Right Map Mode Switcher + Google Maps Link */}
-        <div className="absolute bottom-3 right-3 flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex rounded-xl bg-white/95 border border-stone-200 shadow-sm p-0.5 text-[10px] font-bold">
+        {/* Bottom Action Bar */}
+        <div className="absolute bottom-3 right-3 left-3 z-[450] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+          <div className="inline-flex rounded-xl bg-white/95 border border-stone-200 shadow-sm p-0.5 text-[10px] font-bold pointer-events-auto">
             <button
               type="button"
-              onClick={() => setMapMode("radar")}
+              onClick={() => setMapMode("street")}
               className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                mapMode === "radar"
+                mapMode === "street"
                   ? "bg-[#6D1835] text-white"
                   : "text-stone-600 hover:text-[#242124]"
               }`}
             >
-              Live Route Map
+              Live Street Map
             </button>
             <button
               type="button"
@@ -269,36 +346,30 @@ export default function PorterLiveMap({
               Google Map Pin
             </button>
           </div>
-          {mapMode === "radar" && (
-            <>
+
+          <div className="flex items-center gap-1.5 pointer-events-auto">
+            {mapMode === "street" && (
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
-                className="w-8 h-8 rounded-xl bg-white/95 border border-stone-200 shadow-sm flex items-center justify-center text-stone-700 hover:text-[#6D1835] cursor-pointer"
-                title="Zoom out"
+                onClick={handleFitFullRoute}
+                className="px-2.5 py-1.5 rounded-xl bg-white/95 hover:bg-white border border-stone-200 shadow-sm text-[11px] font-bold text-stone-700 flex items-center gap-1 cursor-pointer"
+                title="Re-center route pins"
               >
-                <ZoomOut className="w-3.5 h-3.5" />
+                <Crosshair className="w-3.5 h-3.5 text-[#6D1835]" />
+                <span className="hidden sm:inline">Fit Route</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(1.75, Number((z + 0.25).toFixed(2))))}
-                className="w-8 h-8 rounded-xl bg-white/95 border border-stone-200 shadow-sm flex items-center justify-center text-stone-700 hover:text-[#6D1835] cursor-pointer"
-                title="Zoom in"
-              >
-                <ZoomIn className="w-3.5 h-3.5" />
-              </button>
-            </>
-          )}
-          <a
-            href={booking.trackingUrl || googleMapsDirectionsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-3 py-1.5 rounded-xl bg-[#242124] hover:bg-[#3B1222] text-white text-[11px] font-bold shadow-sm flex items-center gap-1.5"
-          >
-            <Navigation className="w-3 h-3" />
-            <span>{booking.trackingUrl ? "Official Porter Live Map" : "Open in Google Maps"}</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
+            )}
+            <a
+              href={booking.trackingUrl || googleMapsDirectionsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-xl bg-[#242124] hover:bg-[#3B1222] text-white text-[11px] font-bold shadow-sm flex items-center gap-1.5"
+            >
+              <Navigation className="w-3 h-3" />
+              <span>{booking.trackingUrl ? "Official Porter Live Map" : "Open in Google Maps"}</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
         </div>
       </div>
 
@@ -342,7 +413,7 @@ export default function PorterLiveMap({
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Rider GPS:
             </span>
             <span className="font-mono text-[10px]">
-              {booking.riderPoint.lat}, {booking.riderPoint.lng}
+              {booking.riderPoint.lat.toFixed(5)}, {booking.riderPoint.lng.toFixed(5)}
             </span>
           </div>
         </div>

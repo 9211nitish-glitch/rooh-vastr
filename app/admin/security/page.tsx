@@ -1,19 +1,15 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import {
   ShieldCheck,
   Users,
   Plus,
   Trash2,
-  Lock,
   Download,
   CheckCircle2,
-  Clock,
-  KeyRound,
-  Database,
   Activity,
-  AlertTriangle,
   History,
 } from "lucide-react";
 
@@ -21,7 +17,8 @@ interface AdminUser {
   id: string;
   name: string;
   email: string;
-  role: "Super Admin" | "Store Manager" | "Support Agent";
+  phone?: string;
+  role: "Super Admin" | "Store Manager" | "Support Agent" | "Delivery Partner";
   lastLogin: string;
   status: "Active" | "Suspended";
 }
@@ -112,6 +109,7 @@ export default function UsersSecurityAdminPage() {
   const [newUser, setNewUser] = useState<Partial<AdminUser>>({
     name: "",
     email: "",
+    phone: "",
     role: "Store Manager",
     status: "Active",
   });
@@ -119,40 +117,71 @@ export default function UsersSecurityAdminPage() {
 
   // Sync with localStorage
   useEffect(() => {
-    try {
-      const savedUsers = localStorage.getItem("rooh_admin_users");
-      const savedLogs = localStorage.getItem("rooh_audit_logs");
-      if (savedUsers) setUsers(JSON.parse(savedUsers));
-      if (savedLogs) setLogs(JSON.parse(savedLogs));
-    } catch {
-      // ignore
-    }
+    const t = setTimeout(() => {
+      try {
+        const savedUsers = localStorage.getItem("rooh_admin_users");
+        const savedLogs = localStorage.getItem("rooh_audit_logs");
+        if (savedUsers) setUsers(JSON.parse(savedUsers));
+        if (savedLogs) setLogs(JSON.parse(savedLogs));
+      } catch {
+        // ignore
+      }
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
-  const handleAddUser = (e: React.FormEvent) => {
+  const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newUser.name || !newUser.email) return;
 
+    const assignedRole = (newUser.role as AdminUser["role"]) || "Store Manager";
     const user: AdminUser = {
       id: `adm-${Date.now()}`,
       name: newUser.name,
       email: newUser.email,
-      role: (newUser.role as AdminUser["role"]) || "Store Manager",
-      lastLogin: "Never logged in",
+      phone: newUser.phone || "",
+      role: assignedRole,
+      lastLogin: "Invited",
       status: "Active",
     };
 
     const updated = [...users, user];
     setUsers(updated);
     localStorage.setItem("rooh_admin_users", JSON.stringify(updated));
+
+    // If Delivery Partner role, also register on server store for /delivery & /admin/orders
+    if (assignedRole === "Delivery Partner") {
+      try {
+        await fetch("/api/delivery/partners", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: user.name,
+            email: user.email,
+            phone: user.phone || "",
+            pin: "1234",
+            vehicleType: "2-Wheeler Bike",
+          }),
+        });
+      } catch {
+        // non-blocking
+      }
+    }
+
     setIsAddingUser(false);
-    setNewUser({ name: "", email: "", role: "Store Manager", status: "Active" });
+    setNewUser({ name: "", email: "", phone: "", role: "Store Manager", status: "Active" });
   };
 
   const removeUser = (id: string) => {
+    const target = users.find((u) => u.id === id);
     const updated = users.filter((u) => u.id !== id);
     setUsers(updated);
     localStorage.setItem("rooh_admin_users", JSON.stringify(updated));
+    if (target?.role === "Delivery Partner") {
+      void fetch(`/api/delivery/partners?email=${encodeURIComponent(target.email)}`, {
+        method: "DELETE",
+      }).catch(() => {});
+    }
   };
 
   const handleDownloadBackup = () => {
@@ -305,10 +334,33 @@ export default function UsersSecurityAdminPage() {
                   <option value="Super Admin">Super Admin (All permissions)</option>
                   <option value="Store Manager">Store Manager (Catalog &amp; Orders)</option>
                   <option value="Support Agent">Support Agent (WhatsApp &amp; Orders)</option>
+                  <option value="Delivery Partner">Delivery Partner (Pickup &amp; Live GPS App)</option>
                 </select>
               </div>
+              {newUser.role === "Delivery Partner" && (
+                <div className="sm:col-span-3">
+                  <label className="block text-xs font-medium text-stone-700 mb-1">
+                    Rider Mobile Number (for WhatsApp &amp; /delivery login, default PIN 1234)
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="e.g. 9811044210"
+                    value={newUser.phone || ""}
+                    onChange={(e) => setNewUser({ ...newUser, phone: e.target.value })}
+                    className="w-full sm:w-64 px-3 py-1.5 rounded-lg border border-stone-300 text-xs bg-white focus:outline-none"
+                  />
+                </div>
+              )}
 
-              <div className="sm:col-span-3 flex items-center justify-end gap-2 pt-2">
+              <div className="sm:col-span-3 flex items-center justify-between gap-2 pt-2">
+                <Link
+                  href="/delivery"
+                  target="_blank"
+                  className="text-xs font-semibold text-emerald-700 hover:underline"
+                >
+                  Open Delivery Partner App (/delivery) →
+                </Link>
+                <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setIsAddingUser(false)}
@@ -320,8 +372,9 @@ export default function UsersSecurityAdminPage() {
                   type="submit"
                   className="px-4 py-1.5 rounded-lg bg-rose-900 hover:bg-rose-950 text-white text-xs font-semibold shadow-xs"
                 >
-                  Send Access Invite
+                  Save &amp; Invite User
                 </button>
+                </div>
               </div>
             </form>
           </div>
@@ -352,6 +405,8 @@ export default function UsersSecurityAdminPage() {
                           ? "bg-rose-100 text-rose-800 border border-rose-300"
                           : u.role === "Store Manager"
                           ? "bg-amber-100 text-amber-800 border border-amber-300"
+                          : u.role === "Delivery Partner"
+                          ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
                           : "bg-stone-100 text-stone-700 border border-stone-200"
                       }`}
                     >

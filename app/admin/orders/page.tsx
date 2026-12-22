@@ -12,6 +12,8 @@ import {
   X,
   Bike,
   Navigation,
+  UserCheck,
+  LocateFixed,
 } from "lucide-react";
 import { formatPrice } from "@/lib/utils";
 import {
@@ -24,8 +26,12 @@ import {
   DeliveryRuleConfig,
   getDeliveryRuleConfig,
   saveDeliveryRuleConfig,
+  resolveNcrDropPoint,
+  STUDIO_ORIGIN,
+  haversineKm,
   type PorterQuoteResult,
 } from "@/lib/shipping/porter";
+import type { DeliveryPartner } from "@/lib/delivery/partners-store";
 
 interface OrderItem {
   name: string;
@@ -62,6 +68,12 @@ interface Order {
   placed_at: string;
   pincode?: string;
   delivery_mode?: "porter_hyperlocal" | "standard_courier";
+  dispatch_mode?: "self" | "partner" | "porter" | null;
+  ready_to_deliver?: boolean;
+  future_courier_enabled?: boolean;
+  assigned_partner_id?: string;
+  assigned_partner_name?: string;
+  assigned_partner_phone?: string;
   courier_name?: string;
   porter_quote?: PorterQuoteResult | null;
   tracking_id?: string;
@@ -96,10 +108,26 @@ export default function AdminOrdersPage() {
   const [testQuoteResult, setTestQuoteResult] = useState<PorterQuoteResult | null>(null);
   const [isTestingQuote, setIsTestingQuote] = useState(false);
   const [overrideDeliveryFee, setOverrideDeliveryFee] = useState("");
+  const [partners, setPartners] = useState<DeliveryPartner[]>([]);
+  const [selectedPartnerId, setSelectedPartnerId] = useState("");
+  const [enableFutureCourier, setEnableFutureCourier] = useState(false);
+  const [isDispatching, setIsDispatching] = useState(false);
+  const [isSharingAdminGps, setIsSharingAdminGps] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => {
       setDeliveryRule(getDeliveryRuleConfig());
+      fetch("/api/delivery/partners")
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.success && Array.isArray(d.partners)) {
+            setPartners(d.partners);
+            if (d.partners.length > 0) {
+              setSelectedPartnerId((prev) => prev || d.partners[0].id);
+            }
+          }
+        })
+        .catch(() => {});
       fetch("/api/shipping/rules")
         .then((r) => r.json())
         .then((d) => {
@@ -276,6 +304,9 @@ export default function AdminOrdersPage() {
           ? {
               ...o,
               status: "shipped" as const,
+              ready_to_deliver: true,
+              dispatch_mode: "porter" as const,
+              future_courier_enabled: true,
               courier_name: booking.carrierName,
               tracking_id: booking.porterOrderId,
               delivery_mode: "porter_hyperlocal" as const,
@@ -291,6 +322,9 @@ export default function AdminOrdersPage() {
           ? {
               ...prev,
               status: "shipped",
+              ready_to_deliver: true,
+              dispatch_mode: "porter",
+              future_courier_enabled: true,
               courier_name: booking.carrierName,
               tracking_id: booking.porterOrderId,
               delivery_mode: "porter_hyperlocal",
@@ -298,12 +332,207 @@ export default function AdminOrdersPage() {
             }
           : prev
       );
-      notifyFeedback(`Order ready! Porter booked (${booking.porterOrderId}).`);
+      notifyFeedback(`Order Ready! Porter booked (${booking.porterOrderId}).`);
     } catch {
       notifyFeedback("Network error while booking Porter.");
     } finally {
       setIsBookingPorter(false);
     }
+  };
+
+  const handleDispatchReadyToDeliver = async (
+    order: Order,
+    mode: "self" | "partner"
+  ) => {
+    const chosenPartner =
+      mode === "partner" ? partners.find((p) => p.id === selectedPartnerId) || partners[0] : undefined;
+    if (mode === "partner" && !chosenPartner) {
+      notifyFeedback("Please add a Delivery Partner in Users & Roles or /delivery first.");
+      return;
+    }
+
+    setIsDispatching(true);
+    try {
+      const pin = extractPincode(order) || "110016";
+      const pickupPoint = order.porter_quote?.pickupPoint || {
+        lat: deliveryRule.pickupLat || STUDIO_ORIGIN.lat,
+        lng: deliveryRule.pickupLng || STUDIO_ORIGIN.lng,
+        label: deliveryRule.pickupLabel || STUDIO_ORIGIN.label,
+        pincode: deliveryRule.pickupPincode || STUDIO_ORIGIN.pincode,
+      };
+      const dropPoint =
+        order.porter_quote?.dropPoint || {
+          ...resolveNcrDropPoint(pin),
+          label: order.shipping_address || resolveNcrDropPoint(pin).label,
+          pincode: pin,
+        };
+      const carrierLabel =
+        mode === "self"
+          ? "Rooh Vastr Self Delivery (Admin Direct)"
+          : `Delivery Partner · ${chosenPartner!.name}`;
+      const trackingCode = `RV-DLV-${order.id.slice(-4)}`;
+      const distKm =
+        order.porter_quote?.distanceKm && order.porter_quote.distanceKm > 0
+          ? order.porter_quote.distanceKm
+          : haversineKm(pickupPoint, dropPoint);
+
+      const booking: PorterBookingRecord = {
+        orderId: order.id,
+        porterOrderId: trackingCode,
+        trackingId: trackingCode,
+        providerMode: "sandbox",
+        carrierName: carrierLabel,
+        vehicleType: mode === "self" ? "Studio Direct" : chosenPartner!.vehicleType || "2-Wheeler Bike",
+        status: "driver_assigned",
+        statusLabel:
+          mode === "self"
+            ? "Ready to Deliver — Admin Self Dispatch"
+            : `Ready to Deliver — Assigned to ${chosenPartner!.name}`,
+        progressPercent: 25,
+        fareInr: order.shipping_fee ?? order.porter_quote?.fareInr ?? 0,
+        distanceKm: distKm,
+        etaMins: Math.max(12, Math.round(distKm * 4 + 8)),
+        pickupPoint,
+        dropPoint,
+        riderPoint: interpolateRiderPoint(pickupPoint, dropPoint, 25),
+        riderName: mode === "self" ? "Studio Admin (Self)" : chosenPartner!.name,
+        riderPhone: mode === "self" ? "+91 96548 61504" : chosenPartner!.phone,
+        riderVehicle: mode === "self" ? "Direct Hand-Delivery" : chosenPartner!.vehicleNumber || "Rooh Partner",
+        updatedAt: new Date().toISOString(),
+        events: [
+          {
+            status: "driver_assigned",
+            label:
+              mode === "self"
+                ? "Marked Ready to Deliver (Admin Self Delivery)"
+                : `Marked Ready to Deliver — Sent to ${chosenPartner!.name} (/delivery)`,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      };
+
+      const res = await fetch("/api/delivery/location", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: order.id,
+          readyToDeliver: true,
+          dispatchMode: mode,
+          futureCourierEnabled: enableFutureCourier,
+          assignedPartnerId: chosenPartner?.id,
+          assignedPartnerName: chosenPartner?.name || "Studio Admin Direct",
+          assignedPartnerPhone: chosenPartner?.phone || "+91 96548 61504",
+          customerName: order.customer_name,
+          customerPhone: order.customer_phone,
+          shippingAddress: order.shipping_address,
+          pincode: pin,
+          itemsSummary: order.items?.map((i) => `${i.name} x${i.quantity}`).join(", "),
+          grandTotal: order.grand_total,
+          status: "driver_assigned",
+          lat: pickupPoint.lat,
+          lng: pickupPoint.lng,
+          pickupPoint,
+          dropPoint,
+        }),
+      });
+      const apiData = await res.json().catch(() => ({}));
+      const finalBooking: PorterBookingRecord = apiData?.booking || booking;
+
+      const updated = orders.map((o) =>
+        o.id === order.id
+          ? {
+              ...o,
+              status: "shipped" as const,
+              ready_to_deliver: true,
+              dispatch_mode: mode,
+              future_courier_enabled: enableFutureCourier,
+              assigned_partner_id: chosenPartner?.id,
+              assigned_partner_name: chosenPartner?.name,
+              assigned_partner_phone: chosenPartner?.phone,
+              courier_name: finalBooking.carrierName,
+              tracking_id: finalBooking.porterOrderId,
+              porter_booking: finalBooking,
+            }
+          : o
+      );
+      saveOrders(updated);
+      setCourierInput(finalBooking.carrierName);
+      setTrackingInput(finalBooking.porterOrderId);
+      setSelectedOrder((prev) =>
+        prev && prev.id === order.id
+          ? {
+              ...prev,
+              status: "shipped",
+              ready_to_deliver: true,
+              dispatch_mode: mode,
+              future_courier_enabled: enableFutureCourier,
+              assigned_partner_id: chosenPartner?.id,
+              assigned_partner_name: chosenPartner?.name,
+              assigned_partner_phone: chosenPartner?.phone,
+              courier_name: finalBooking.carrierName,
+              tracking_id: finalBooking.porterOrderId,
+              porter_booking: finalBooking,
+            }
+          : prev
+      );
+      notifyFeedback(
+        mode === "self"
+          ? "Marked Ready to Deliver (Self Delivery)! Live Map activated for customer."
+          : `Assigned to ${chosenPartner!.name} & pushed to /delivery App!`
+      );
+    } catch {
+      notifyFeedback("Failed to dispatch order.");
+    } finally {
+      setIsDispatching(false);
+    }
+  };
+
+  const handleShareAdminGps = (order: Order) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      notifyFeedback("Browser GPS not available on this device.");
+      return;
+    }
+    setIsSharingAdminGps(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const lat = Number(pos.coords.latitude.toFixed(6));
+          const lng = Number(pos.coords.longitude.toFixed(6));
+          const res = await fetch("/api/delivery/location", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              orderId: order.id,
+              readyToDeliver: true,
+              dispatchMode: order.dispatch_mode || "self",
+              status: "on_the_way",
+              lat,
+              lng,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (data?.booking) {
+            const updated = orders.map((o) =>
+              o.id === order.id ? { ...o, porter_booking: data.booking, status: "shipped" as const } : o
+            );
+            saveOrders(updated);
+            setSelectedOrder((prev) =>
+              prev && prev.id === order.id ? { ...prev, porter_booking: data.booking, status: "shipped" } : prev
+            );
+          }
+          notifyFeedback(`Admin GPS updated (${lat}, ${lng}) — customer live map synced!`);
+        } catch {
+          notifyFeedback("Could not send GPS ping.");
+        } finally {
+          setIsSharingAdminGps(false);
+        }
+      },
+      () => {
+        setIsSharingAdminGps(false);
+        notifyFeedback("Location permission denied or unavailable.");
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
   };
 
   const handlePorterStatusStep = async (
@@ -1159,41 +1388,135 @@ export default function AdminOrdersPage() {
               </div>
             </div>
 
-            {/* Porter Hyperlocal NCR Auto-Dispatch Panel */}
+            {/* Ready to Deliver & Live Dispatch Control (Self / Delivery Partner / Future Porter) */}
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                  <div className="text-xs font-bold text-emerald-900 flex flex-wrap items-center gap-1.5">
                     <Bike className="w-4 h-4 text-emerald-700" />
-                    <span>Porter Delhi NCR Auto-Dispatch</span>
-                    {isDelhiNcrPincode(extractPincode(selectedOrder)) ? (
+                    <span>Ready to Deliver &amp; Live Tracking Control</span>
+                    {selectedOrder.ready_to_deliver || selectedOrder.porter_booking ? (
                       <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-bold">
-                        NCR Eligible ({extractPincode(selectedOrder)})
+                        Live Map Active ({selectedOrder.dispatch_mode || "dispatched"})
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-stone-200 text-stone-700 text-[9px] font-bold">
-                        Non-NCR Pin
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-bold">
+                        Map Hidden Until Ready to Deliver
+                      </span>
+                    )}
+                    {isDelhiNcrPincode(extractPincode(selectedOrder)) && (
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-300 text-emerald-800 text-[9px] font-bold">
+                        NCR Pin {extractPincode(selectedOrder)}
                       </span>
                     )}
                   </div>
                   <p className="text-[11px] text-emerald-800/80 mt-0.5">
-                    Click &quot;Order Ready → Auto-Book Porter&quot; to dispatch a 2-Wheeler rider and enable customer live map tracking.
+                    Choose Self Delivery, assign a registered Delivery Partner (/delivery app), or toggle Future Porter Courier. Customer Live Map activates only after Ready to Deliver.
                   </p>
                 </div>
 
-                {!selectedOrder.porter_booking && (
+                <Link
+                  href="/delivery"
+                  target="_blank"
+                  className="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-[11px] font-bold hover:bg-emerald-100 transition-colors"
+                >
+                  Open /delivery Partner App ↗
+                </Link>
+              </div>
+
+              {/* 3-Mode Dispatch Actions */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                {/* Mode 1: Self Delivery */}
+                <div className="bg-white rounded-xl border border-emerald-200 p-3 flex flex-col justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold text-[#242124]">Option 1: Self Delivery</p>
+                    <p className="text-[10px] text-stone-500">
+                      Studio admin delivers personally &amp; shares live GPS.
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isDispatching}
+                      onClick={() => handleDispatchReadyToDeliver(selectedOrder, "self")}
+                      className="w-full px-3 py-2 rounded-lg bg-[#6D1835] hover:bg-[#521327] disabled:bg-stone-300 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      {isDispatching ? "Activating..." : "Ready to Deliver (Self)"}
+                    </button>
+                    {selectedOrder.ready_to_deliver && selectedOrder.dispatch_mode === "self" && (
+                      <button
+                        type="button"
+                        disabled={isSharingAdminGps}
+                        onClick={() => handleShareAdminGps(selectedOrder)}
+                        className="w-full px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <LocateFixed className="w-3.5 h-3.5" />
+                        <span>{isSharingAdminGps ? "Updating GPS..." : "Share My Live GPS"}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Mode 2: Assign Delivery Partner */}
+                <div className="bg-white rounded-xl border border-emerald-200 p-3 flex flex-col justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold text-[#242124] flex items-center gap-1">
+                      <UserCheck className="w-3.5 h-3.5 text-emerald-700" />
+                      Option 2: Delivery Partner
+                    </p>
+                    <select
+                      value={selectedPartnerId}
+                      onChange={(e) => setSelectedPartnerId(e.target.value)}
+                      className="mt-1.5 w-full px-2 py-1.5 rounded-lg border border-stone-300 text-[11px] bg-stone-50"
+                    >
+                      {partners.length === 0 ? (
+                        <option value="">No partners yet (add in Users &amp; Roles)</option>
+                      ) : (
+                        partners.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.phone || p.email}) {p.isOnline ? "• Online" : ""}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
                   <button
                     type="button"
-                    disabled={isBookingPorter || !isDelhiNcrPincode(extractPincode(selectedOrder))}
-                    onClick={() => handleAutoBookPorter(selectedOrder)}
-                    className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-stone-300 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
+                    disabled={isDispatching || partners.length === 0}
+                    onClick={() => handleDispatchReadyToDeliver(selectedOrder, "partner")}
+                    className="w-full px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-stone-300 text-white text-[11px] font-bold cursor-pointer"
                   >
-                    <Bike className="w-3.5 h-3.5" />
-                    <span>
-                      {isBookingPorter ? "Booking Porter..." : "Order Ready → Auto-Book Porter"}
-                    </span>
+                    Assign Partner &amp; Ready
                   </button>
-                )}
+                </div>
+
+                {/* Mode 3: Future Service / Porter Toggle */}
+                <div className="bg-white rounded-xl border border-emerald-200 p-3 flex flex-col justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold text-[#242124]">Option 3: External / Porter</p>
+                    <label className="mt-1 flex items-center gap-2 text-[10px] text-stone-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={enableFutureCourier}
+                        onChange={(e) => setEnableFutureCourier(e.target.checked)}
+                        className="rounded border-stone-300 text-emerald-700"
+                      />
+                      <span>Enable Future Porter / Courier Service</span>
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      !enableFutureCourier ||
+                      isBookingPorter ||
+                      !isDelhiNcrPincode(extractPincode(selectedOrder))
+                    }
+                    onClick={() => handleAutoBookPorter(selectedOrder)}
+                    className="w-full px-3 py-2 rounded-lg bg-stone-800 hover:bg-stone-900 disabled:bg-stone-300 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    {isBookingPorter ? "Booking Porter..." : "Order Ready → Book Porter"}
+                  </button>
+                </div>
               </div>
 
               {actionFeedback && (

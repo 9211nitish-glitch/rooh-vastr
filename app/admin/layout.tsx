@@ -26,6 +26,7 @@ import {
   ChevronDown,
   Megaphone,
   AlignLeft,
+  Bike,
 } from "lucide-react";
 
 interface NavItem {
@@ -47,6 +48,7 @@ export default function AdminLayout({
   const NAV_ITEMS: NavItem[] = [
     { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
     { href: "/admin/orders", label: "Orders", icon: ShoppingCart, hasSubmenu: true },
+    { href: "/delivery", label: "Delivery Partner App", icon: Bike },
     { href: "/admin/products", label: "Products", icon: Package, hasSubmenu: true },
     { href: "/admin/mockup-studio", label: "Mockup Studio", icon: Shirt },
     { href: "/admin/categories", label: "Categories", icon: Layers },
