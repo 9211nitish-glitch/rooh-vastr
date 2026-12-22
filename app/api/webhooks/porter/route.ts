@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { PorterTrackingStatus } from "@/lib/shipping/porter";
 import { updatePorterBookingStatus } from "@/lib/shipping/tracking-store";
@@ -31,9 +32,22 @@ function normalizeWebhookStatus(raw: string): PorterTrackingStatus {
 export async function POST(req: NextRequest) {
   try {
     const expectedSecret = process.env.PORTER_WEBHOOK_SECRET?.trim();
-    if (expectedSecret) {
-      const provided = req.headers.get("x-porter-signature") || req.headers.get("x-webhook-secret");
-      if (provided !== expectedSecret) {
+    if (!expectedSecret) {
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json(
+          { success: false, error: "Webhook secret is not configured." },
+          { status: 503 }
+        );
+      }
+    } else {
+      const provided = (
+        req.headers.get("x-porter-signature") ||
+        req.headers.get("x-webhook-secret") ||
+        ""
+      ).trim();
+      const bufA = Buffer.from(provided, "utf8");
+      const bufB = Buffer.from(expectedSecret, "utf8");
+      if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
         return NextResponse.json({ success: false, error: "Unauthorized webhook." }, { status: 401 });
       }
     }

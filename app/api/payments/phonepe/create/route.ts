@@ -10,9 +10,40 @@ export async function POST(req: NextRequest) {
     const customerName = String(body.customerName || "").trim();
     const customerPhone = String(body.customerPhone || "").trim();
 
-    if (!merchantOrderId || amountInr <= 0 || !redirectUrl) {
+    if (
+      !merchantOrderId ||
+      !Number.isFinite(amountInr) ||
+      amountInr < 1 ||
+      amountInr > 500000 ||
+      !redirectUrl
+    ) {
       return NextResponse.json(
-        { success: false, error: "orderId, positive amountInr, and redirectUrl are required." },
+        {
+          success: false,
+          error: "Valid orderId, amountInr (1–500000), and redirectUrl are required.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // Prevent open redirect: redirectUrl must match request origin or NEXT_PUBLIC_SITE_URL
+    let validatedRedirectUrl: string;
+    try {
+      const parsedRedirect = new URL(redirectUrl);
+      const allowedOrigins = new Set<string>([req.nextUrl.origin]);
+      if (process.env.NEXT_PUBLIC_SITE_URL) {
+        allowedOrigins.add(new URL(process.env.NEXT_PUBLIC_SITE_URL).origin);
+      }
+      if (!allowedOrigins.has(parsedRedirect.origin)) {
+        return NextResponse.json(
+          { success: false, error: "Invalid redirectUrl origin." },
+          { status: 400 }
+        );
+      }
+      validatedRedirectUrl = parsedRedirect.toString();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Malformed redirectUrl." },
         { status: 400 }
       );
     }
@@ -20,7 +51,7 @@ export async function POST(req: NextRequest) {
     const result = await initiatePhonePeCheckout({
       merchantOrderId,
       amountInr,
-      redirectUrl,
+      redirectUrl: validatedRedirectUrl,
       customerName,
       customerPhone,
     });

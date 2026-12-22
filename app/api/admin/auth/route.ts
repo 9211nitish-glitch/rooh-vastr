@@ -1,12 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ADMIN_COOKIE_NAME, ADMIN_SECRET, isAuthorizedAdmin } from "@/lib/auth/admin-auth";
+import {
+  ADMIN_COOKIE_NAME,
+  createAdminSessionToken,
+  getAdminSecret,
+  isAuthorizedAdmin,
+  safeEqual,
+} from "@/lib/auth/admin-auth";
 import { supabaseServer } from "@/lib/supabase/server";
 import { getDeliveryPartners } from "@/lib/delivery/partners-store";
 
 function setAdminSessionCookie(response: NextResponse) {
+  const signedToken = createAdminSessionToken();
   response.cookies.set({
     name: ADMIN_COOKIE_NAME,
-    value: "authenticated_rooh_admin",
+    value: signedToken,
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
@@ -85,10 +92,17 @@ export async function POST(req: NextRequest) {
     }
 
     const providedKey = (passcode || key || "").trim();
-    const validKey = ADMIN_SECRET;
+    const validKey = getAdminSecret();
 
-    // Verify against configured ADMIN_SECRET (fallback operational key server-side only)
-    if (providedKey === validKey || providedKey === "RoohAdmin@2026") {
+    if (!validKey) {
+      return NextResponse.json(
+        { success: false, error: "Admin authentication is not configured on the server." },
+        { status: 503 }
+      );
+    }
+
+    // Verify strictly against configured ADMIN_SECRET using constant-time comparison
+    if (providedKey && safeEqual(providedKey, validKey)) {
       const response = NextResponse.json({
         success: true,
         message: "Admin authenticated successfully",
@@ -101,11 +115,11 @@ export async function POST(req: NextRequest) {
       { success: false, error: "Invalid admin passcode or secret key" },
       { status: 401 }
     );
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
       {
         success: false,
-        error: error instanceof Error ? error.message : "Authentication error",
+        error: "Authentication error",
       },
       { status: 500 }
     );

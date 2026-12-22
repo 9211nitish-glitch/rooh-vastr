@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
@@ -54,7 +55,7 @@ export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
-    let rawFolder = String(formData.get("folder") || "general").trim();
+    const rawFolder = String(formData.get("folder") || "general").trim();
 
     if (!file) {
       return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
@@ -116,9 +117,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 7. Safe Filename Generation
+    // 7. Safe Filename Generation (cryptographically random)
     const timestamp = Date.now();
-    const randomSuffix = Math.random().toString(36).substring(2, 9);
+    const randomSuffix = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     const safeExtension = extension === ".jpeg" ? ".jpg" : extension;
     const uniqueFileName = `${timestamp}_${randomSuffix}${safeExtension}`;
 
@@ -176,10 +177,10 @@ export async function POST(request: NextRequest) {
       filename: uniqueFileName,
       source: "local",
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Upload API error:", error);
     return NextResponse.json(
-      { error: error?.message || "Internal server error during upload" },
+      { error: "Internal server error during upload" },
       { status: 500 }
     );
   }

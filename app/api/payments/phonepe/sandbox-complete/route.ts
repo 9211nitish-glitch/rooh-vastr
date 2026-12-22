@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isAuthorizedAdmin } from "@/lib/auth/admin-auth";
 import {
   getPhonePePaymentRecord,
   hasPhonePeCredentials,
@@ -6,10 +7,21 @@ import {
 } from "@/lib/payments/phonepe";
 
 export async function POST(req: NextRequest) {
-  if (hasPhonePeCredentials() && process.env.PHONEPE_ENV === "production") {
+  const sandboxAllowed = process.env.ALLOW_PHONEPE_SANDBOX === "true";
+  if (
+    (hasPhonePeCredentials() && process.env.PHONEPE_ENV === "production") ||
+    (process.env.NODE_ENV === "production" && !sandboxAllowed)
+  ) {
     return NextResponse.json(
-      { success: false, error: "Sandbox endpoint disabled in live production." },
+      { success: false, error: "Sandbox endpoint disabled in production." },
       { status: 403 }
+    );
+  }
+
+  if (!isAuthorizedAdmin(req)) {
+    return NextResponse.json(
+      { success: false, error: "Unauthorized: Admin credentials required." },
+      { status: 401 }
     );
   }
 

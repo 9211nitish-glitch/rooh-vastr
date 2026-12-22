@@ -18,7 +18,24 @@ interface OrderItemInput {
 
 const globalForNotified = globalThis as typeof globalThis & {
   __roohOrderWaNotified?: Set<string>;
+  __roohOrderWaRate?: Map<string, { count: number; resetAt: number }>;
 };
+
+function isRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const maxRequests = 10;
+  if (!globalForNotified.__roohOrderWaRate) {
+    globalForNotified.__roohOrderWaRate = new Map();
+  }
+  const entry = globalForNotified.__roohOrderWaRate.get(ip);
+  if (!entry || now > entry.resetAt) {
+    globalForNotified.__roohOrderWaRate.set(ip, { count: 1, resetAt: now + windowMs });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > maxRequests;
+}
 
 function getNotifiedSet(): Set<string> {
   if (!globalForNotified.__roohOrderWaNotified) {
@@ -38,11 +55,22 @@ function normalizeTenDigitPhone(raw: string): string {
 
 export async function POST(req: NextRequest) {
   try {
+    const clientIp =
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      req.headers.get("x-real-ip") ||
+      "unknown";
+    if (isRateLimited(clientIp)) {
+      return NextResponse.json(
+        { success: false, error: "Too many notification requests. Please try again later." },
+        { status: 429 }
+      );
+    }
+
     const body = await req.json().catch(() => ({}));
     const orderId = String(body.orderId || "").trim();
-    const customerName = String(body.customerName || "Valued Customer").trim();
+    const customerName = String(body.customerName || "Valued Customer").trim().slice(0, 80);
     const customerPhone = normalizeTenDigitPhone(String(body.customerPhone || ""));
-    const shippingAddress = String(body.shippingAddress || "").trim();
+    const shippingAddress = String(body.shippingAddress || "").trim().slice(0, 300);
     const distanceKm = Number(body.distanceKm || 0);
     const deliveryMode = String(body.deliveryMode || "standard_courier");
     const deliveryFee = Number(body.deliveryFee || 0);
@@ -50,10 +78,10 @@ export async function POST(req: NextRequest) {
     const grandTotal = Number(body.grandTotal || 0);
     const paymentMethod = String(body.paymentMethod || "cod").toUpperCase();
     const paymentStatus = String(body.paymentStatus || "pending").toUpperCase();
-    const orderNotes = String(body.orderNotes || "").trim();
+    const orderNotes = String(body.orderNotes || "").trim().slice(0, 250);
     const items: OrderItemInput[] = Array.isArray(body.items) ? body.items : [];
 
-    if (!orderId || customerPhone.length < 10) {
+    if (!/^[A-Za-z0-9_-]{3,40}$/.test(orderId) || customerPhone.length < 10) {
       return NextResponse.json(
         { success: false, error: "Valid orderId and 10-digit customerPhone are required." },
         { status: 400 }

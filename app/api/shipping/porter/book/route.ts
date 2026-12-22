@@ -9,8 +9,16 @@ import {
 } from "@/lib/shipping/porter";
 import { getServerDeliveryRules } from "@/lib/shipping/rules-store";
 import { savePorterBooking } from "@/lib/shipping/tracking-store";
+import { isAuthorizedAdmin } from "@/lib/auth/admin-auth";
 
 export async function POST(req: NextRequest) {
+  if (!isAuthorizedAdmin(req)) {
+    return NextResponse.json(
+      { success: false, error: "Unauthorized: Admin credentials required to book Porter dispatch." },
+      { status: 401 }
+    );
+  }
+
   try {
     const body = await req.json();
     const orderId = String(body.orderId || "").trim();

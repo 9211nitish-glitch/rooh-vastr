@@ -257,11 +257,19 @@ export async function verifyPhonePeOrderStatus(
 export function verifyPhonePeWebhookAuth(authHeader: string | null): boolean {
   const username = process.env.PHONEPE_WEBHOOK_USERNAME?.trim();
   const password = process.env.PHONEPE_WEBHOOK_PASSWORD?.trim();
-  if (!username || !password) return true;
+  if (!username || !password) {
+    // Fail closed in production when webhook secrets are missing
+    return process.env.NODE_ENV !== "production";
+  }
   if (!authHeader) return false;
   const expectedHash = crypto
     .createHash("sha256")
     .update(`${username}:${password}`)
-    .digest("hex");
-  return authHeader.trim().toLowerCase() === expectedHash.toLowerCase();
+    .digest("hex")
+    .toLowerCase();
+  const provided = authHeader.trim().toLowerCase();
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(expectedHash, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
