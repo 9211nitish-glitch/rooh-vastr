@@ -1,0 +1,44 @@
+# ROOH VASTR
+
+> Wear Your Story. Gift Your Feelings.
+
+ROOH VASTR is an Indian boutique personalized gifting and custom print-on-demand apparel studio based in New Delhi, India. We craft heavyweight back-print oversized T-shirts, collar polo T-shirts, hoodies, custom printed mugs, and sublimation keychains for everyday streetwear, personal gifting, anniversaries, birthdays, and bulk/corporate orders.
+
+- Website: https://roohvastr.vercel.app
+- Sitemap: https://roohvastr.vercel.app/sitemap.xml
+- Markets & Currencies: India (INR ₹) and Global (USD $)
+- Contact Phone / WhatsApp: +91 96548 61504
+- Contact Email: hello@roohvastr.in
+- Location: New Delhi, India
+
+## Core Pages
+
+- [Home](https://roohvastr.vercel.app/): Brand overview, featured collections, best sellers, and AI Gift Finder.
+- [Shop Catalog](https://roohvastr.vercel.app/shop): Browse all ready-to-wear apparel and personalized gifting products.
+- [Custom Printing](https://roohvastr.vercel.app/custom-printing): Request custom T-shirts, hoodies, mugs, and gifting prints with artwork/design previews.
+- [Bulk & Corporate Orders](https://roohvastr.vercel.app/bulk-orders): Custom merchandise and welcome kits for startups, teams, colleges, and events.
+- [Rooh Vastr Journal (Blog)](https://roohvastr.vercel.app/blog): Gifting guides, styling stories, fabric care tips, and product spotlights.
+- [About Us](https://roohvastr.vercel.app/about): Brand story, craftsmanship philosophy, and quality standards.
+- [Contact](https://roohvastr.vercel.app/contact): Direct support and inquiry page.
+- [FAQs](https://roohvastr.vercel.app/faq): Common questions on sizing, printing, shipping, and returns.
+
+## Product Categories
+
+- **T-Shirts**: Statement back-print oversized T-shirts available in 7 colorways with blank front and vivid high-resolution back artwork.
+- **Collar T-Shirts**: Smart-casual printed and customizable polo collar T-shirts.
+- **Hoodies**: Heavyweight DTF back-print oversized hoodies.
+- **Mugs**: Custom printed ceramic photo and quote mugs.
+- **Keychains**: Sublimation-printed personalized keepsake keychains.
+
+## Ordering & Delivery
+
+- **Delhi NCR Local Delivery**: Fast hyperlocal delivery within NCR; free delivery applies for orders of ₹500+ within the eligible local radius.
+- **Pan-India & Global Shipping**: Supports both domestic Indian orders (INR) and international catalog browsing (USD).
+- **Payments**: Supports UPI (GPay, PhonePe, Paytm), cards, and order confirmations via WhatsApp.
+
+## Policies
+
+- [Shipping Policy](https://roohvastr.vercel.app/shipping-policy)
+- [Returns & Refunds](https://roohvastr.vercel.app/returns-refunds)
+- [Privacy Policy](https://roohvastr.vercel.app/privacy-policy)
+- [Terms of Service](https://roohvastr.vercel.app/terms-of-service)
