@@ -890,7 +890,24 @@ export default function ProductDetailClient({
                       </div>
                       <div className="text-[9px] text-gray-500 mt-0.5">
                         {opt.savings > 0
-                          ? `${formatMarketAmount(opt.perUnitEffective)}/pc • Save ${formatMarketAmount(opt.savings)}`
+                          ? (() => {
+                              const hasCustomUsd =
+                                typeof product.international_price_usd === "number" &&
+                                product.international_price_usd > 0;
+                              const usdReg = hasCustomUsd
+                                ? Math.round(product.international_price_usd! * opt.qty)
+                                : undefined;
+                              const usdBundle = hasCustomUsd
+                                ? Math.max(1, Math.round(usdReg! * (1 - opt.discountPercent / 100)))
+                                : undefined;
+                              const usdPerUnit = hasCustomUsd
+                                ? Math.max(1, Math.round(usdBundle! / opt.qty))
+                                : undefined;
+                              const usdSavings = hasCustomUsd
+                                ? Math.max(1, usdReg! - usdBundle!)
+                                : undefined;
+                              return `${formatMarketAmount(opt.perUnitEffective, usdPerUnit)}/pc • Save ${formatMarketAmount(opt.savings, usdSavings)}`;
+                            })()
                           : "Standard single price"}
                       </div>
                     </button>
