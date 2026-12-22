@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ADMIN_COOKIE_NAME } from "@/lib/auth/admin-auth";
+import { ADMIN_COOKIE_NAME, createAdminSessionToken } from "@/lib/auth/admin-auth";
 import { getDeliveryPartners } from "@/lib/delivery/partners-store";
 import {
   OAUTH_STATE_COOKIE,
@@ -165,7 +165,7 @@ export async function GET(req: NextRequest) {
         });
         res.cookies.set({
           name: ADMIN_COOKIE_NAME,
-          value: "authenticated_rooh_admin",
+          value: createAdminSessionToken(),
           httpOnly: true,
           secure: process.env.NODE_ENV === "production",
           sameSite: "lax",
