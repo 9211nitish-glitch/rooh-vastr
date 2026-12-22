@@ -48,7 +48,7 @@ export default function AboutPage() {
                 href="/custom-printing"
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#6D1835] text-white text-xs font-semibold hover:bg-[#4F1026] transition-colors shadow-sm"
               >
-                Explore Bespoke Studio
+                Explore Custom Printing
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>

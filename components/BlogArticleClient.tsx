@@ -383,7 +383,7 @@ export default function BlogArticleClient({
               href="/custom-printing"
               className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition-colors shadow-xs flex items-center gap-1.5"
             >
-              <MessageCircle className="w-3.5 h-3.5" /> Bespoke Studio
+              <MessageCircle className="w-3.5 h-3.5" /> Custom Printing
             </Link>
           </div>
         </div>

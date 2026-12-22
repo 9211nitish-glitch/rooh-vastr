@@ -40,7 +40,7 @@ export default function NotFound() {
         <div className="mt-12 pt-8 border-t border-stone-200/80 text-xs text-stone-500">
           Looking for a custom print or personalized order?{' '}
           <Link href="/custom-printing" className="text-[#6D1835] font-semibold underline underline-offset-4 hover:opacity-80">
-            Open Bespoke Studio &rarr;
+            Open Custom Printing &rarr;
           </Link>
         </div>
       </div>

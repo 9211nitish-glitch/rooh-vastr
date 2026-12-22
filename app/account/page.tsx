@@ -445,7 +445,7 @@ function AccountPageContent() {
               className="w-full flex items-center justify-between px-4 py-2.5 rounded-2xl text-xs font-semibold text-[#6D1835] hover:bg-[#6D1835]/5 transition-colors"
             >
               <span className="flex items-center gap-2.5">
-                <Sparkles className="w-4 h-4" /> Bespoke Studio
+                <Sparkles className="w-4 h-4" /> Custom Printing
               </span>
               <ChevronRight className="w-3.5 h-3.5" />
             </Link>

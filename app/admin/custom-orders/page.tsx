@@ -360,7 +360,7 @@ export default function AdminCustomOrdersPage() {
                     /[^0-9]/g,
                     ""
                   )}?text=${encodeURIComponent(
-                    `Namaste ${selectedOrder.customer_name}! This is the Rooh Vastr Bespoke Studio regarding your custom order (${selectedOrder.id}). ${
+                    `Namaste ${selectedOrder.customer_name}! This is the Rooh Vastr Custom Printing team regarding your custom order (${selectedOrder.id}). ${
                       selectedOrder.preview_image_url
                         ? `Here is your digital 2D preview proof: ${selectedOrder.preview_image_url}`
                         : "We are finalizing your custom design mockup."

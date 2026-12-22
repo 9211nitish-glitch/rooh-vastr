@@ -305,7 +305,7 @@ export default function BlogIndexPage() {
               href="/custom-printing"
               className="px-6 py-3 bg-white text-[#6D1835] hover:bg-stone-100 font-bold text-xs rounded-2xl shadow-sm transition-colors"
             >
-              Explore Bespoke Studio
+              Explore Custom Printing
             </Link>
             <Link
               href="/shop"
