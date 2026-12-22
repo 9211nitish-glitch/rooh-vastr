@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import Image from "next/image";
@@ -24,6 +24,9 @@ import {
   ChevronDown,
   Bike,
   ShieldCheck,
+  Package,
+  MapPin,
+  Settings,
 } from "lucide-react";
 import { useCart } from "@/lib/context/CartContext";
 import { useWishlist } from "@/lib/context/WishlistContext";
@@ -133,11 +136,22 @@ export default function Header() {
   const [isGiftModalOpen, setIsGiftModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isAuthMenuOpen, setIsAuthMenuOpen] = useState(false);
+  const authMenuRef = useRef<HTMLDivElement>(null);
   const [loggedUser, setLoggedUser] = useState<{
     name: string;
     email?: string;
     role: "customer" | "partner";
   } | null>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (ev: MouseEvent) => {
+      if (authMenuRef.current && !authMenuRef.current.contains(ev.target as Node)) {
+        setIsAuthMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
 
   useEffect(() => {
     const syncAuth = () => {
@@ -370,30 +384,94 @@ export default function Header() {
                 <span className="text-xs font-medium hidden sm:inline">Wishlist</span>
               </Link>
 
-              {/* Account & Login / Logout */}
-              <div className="relative">
+              {/* Account Profile Dropdown & Login / Logout */}
+              <div className="relative" ref={authMenuRef}>
                 {loggedUser ? (
-                  <div className="flex items-center gap-1">
-                    <Link
-                      href={loggedUser.role === "partner" ? "/delivery" : "/account"}
-                      className="flex items-center gap-1.5 text-stone-700 hover:text-[#6D1835] transition-colors px-2 py-1 rounded-full bg-emerald-50 border border-emerald-200"
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsAuthMenuOpen((prev) => !prev)}
+                      className="flex items-center gap-1 text-stone-700 hover:text-[#6D1835] transition-colors px-2 py-1 rounded-full bg-emerald-50 border border-emerald-200 cursor-pointer"
                       title={loggedUser.email || loggedUser.name}
+                      aria-label="Open Profile Menu"
                     >
                       <User className="w-4 h-4 text-emerald-700" />
                       <span className="text-[11px] font-bold text-emerald-900 hidden sm:inline max-w-[90px] truncate">
                         {loggedUser.name}
                       </span>
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={handleGlobalLogout}
-                      className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold text-rose-700 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer"
-                      title="Log Out"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span className="hidden md:inline">Logout</span>
+                      <ChevronDown className="w-3 h-3 text-emerald-700" />
                     </button>
-                  </div>
+
+                    {isAuthMenuOpen && (
+                      <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-white border border-stone-200 shadow-xl overflow-hidden z-50 text-xs">
+                        <div className="px-4 py-3 bg-[#FAF7F2] border-b border-stone-100">
+                          <p className="font-bold text-[#242124] truncate">{loggedUser.name}</p>
+                          {loggedUser.email && (
+                            <p className="text-[11px] text-stone-500 truncate mt-0.5">
+                              {loggedUser.email}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="py-1.5">
+                          <Link
+                            href="/account?tab=orders"
+                            onClick={() => setIsAuthMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-semibold"
+                          >
+                            <Package className="w-4 h-4 text-[#6D1835]" />
+                            <span>Orders</span>
+                          </Link>
+                          <Link
+                            href="/account?tab=addresses"
+                            onClick={() => setIsAuthMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-semibold"
+                          >
+                            <MapPin className="w-4 h-4 text-[#6D1835]" />
+                            <span>Addresses</span>
+                          </Link>
+                          <Link
+                            href="/account?tab=proofs"
+                            onClick={() => setIsAuthMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-semibold"
+                          >
+                            <Sparkles className="w-4 h-4 text-[#6D1835]" />
+                            <span>Custom Proofs</span>
+                          </Link>
+                          <Link
+                            href="/account?tab=settings"
+                            onClick={() => setIsAuthMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-semibold"
+                          >
+                            <Settings className="w-4 h-4 text-[#6D1835]" />
+                            <span>Preferences</span>
+                          </Link>
+
+                          {loggedUser.role === "partner" && (
+                            <Link
+                              href="/delivery"
+                              onClick={() => setIsAuthMenuOpen(false)}
+                              className="flex items-center gap-2.5 px-4 py-2.5 text-emerald-800 hover:bg-emerald-50 font-semibold"
+                            >
+                              <Bike className="w-4 h-4 text-emerald-700" />
+                              <span>Delivery Partner App</span>
+                            </Link>
+                          )}
+                        </div>
+
+                        <div className="border-t border-stone-100 py-1.5">
+                          <button
+                            type="button"
+                            onClick={handleGlobalLogout}
+                            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-rose-700 hover:bg-rose-50 font-bold text-left cursor-pointer"
+                          >
+                            <LogOut className="w-4 h-4" />
+                            <span>Log Out</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <>
                     <button

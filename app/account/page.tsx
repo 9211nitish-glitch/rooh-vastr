@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useSearchParams } from 'next/navigation';
 import {
   Package,
   Heart,
@@ -88,8 +89,22 @@ function getInitials(name: string | undefined): string {
   return parts[0].slice(0, 2).toUpperCase();
 }
 
-export default function AccountPage() {
-  const [activeTab, setActiveTab] = useState<'orders' | 'proofs' | 'addresses' | 'settings'>('orders');
+type AccountTab = 'orders' | 'proofs' | 'addresses' | 'settings';
+
+function normalizeTab(raw: string | null): AccountTab {
+  if (raw === 'addresses' || raw === 'proofs' || raw === 'settings') return raw;
+  return 'orders';
+}
+
+function AccountPageContent() {
+  const searchParams = useSearchParams();
+  const tabParam = normalizeTab(searchParams.get('tab'));
+  const [activeTab, setActiveTab] = useState<AccountTab>(tabParam);
+
+  useEffect(() => {
+    const t = setTimeout(() => setActiveTab(tabParam), 0);
+    return () => clearTimeout(t);
+  }, [tabParam]);
   const { wishlistCount } = useWishlist();
 
   const [orders, setOrders] = useState<AccountOrderRecord[]>([]);
@@ -389,39 +404,7 @@ export default function AccountPage() {
           </div>
         </div>
 
-        {/* Mobile 2x2 Clean Pill Grid (no text cutoffs on narrow screens) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 lg:hidden">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-2xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  active
-                    ? 'bg-[#6D1835] text-white shadow-xs'
-                    : 'bg-white border border-stone-200 text-stone-600'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{tab.label}</span>
-                {tab.badge !== undefined && (
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                      active ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Main Workspace Grid */}
+        {/* Desktop Sidebar & Active Section Panel (Mobile tabs moved into Header Profile dropdown) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Desktop Sticky Sidebar */}
           <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-24 bg-white rounded-3xl border border-stone-200/80 p-2.5 shadow-xs space-y-1">
@@ -975,5 +958,19 @@ export default function AccountPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function AccountPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center text-xs text-stone-500">
+          Loading account...
+        </div>
+      }
+    >
+      <AccountPageContent />
+    </Suspense>
   );
 }
