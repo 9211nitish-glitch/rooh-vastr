@@ -23,6 +23,11 @@ import {
   Loader2,
   PackagePlus,
 } from "lucide-react";
+import {
+  TEE_MOCKUP_PRESETS,
+  TEE_DESIGN_LIBRARY,
+  TeeMockupPreset,
+} from "@/lib/data/backprint-tees";
 
 export type MockupSide = "front" | "back";
 
@@ -110,25 +115,25 @@ const BACK_ZONE_PRESETS: PrintZone[] = [
     id: "back-full",
     label: "Back Full Print (Default)",
     xPct: 50,
-    yPct: 38,
-    widthPct: 35,
-    heightPct: 42,
+    yPct: 45,
+    widthPct: 31,
+    heightPct: 38,
   },
   {
     id: "back-upper",
     label: "Upper Back / Neck Logo",
     xPct: 50,
-    yPct: 23,
-    widthPct: 15,
-    heightPct: 13,
+    yPct: 34,
+    widthPct: 24,
+    heightPct: 18,
   },
   {
     id: "back-jumbo",
     label: "Jumbo Streetwear Back",
     xPct: 50,
-    yPct: 42,
-    widthPct: 41,
-    heightPct: 49,
+    yPct: 47,
+    widthPct: 35,
+    heightPct: 44,
   },
 ];
 
@@ -186,16 +191,20 @@ function getColorMeta(hex: string) {
 }
 
 function createInitialSideState(side: MockupSide): SideStudioState {
-  const defaultColor = SHIRT_COLORS[0];
+  const defaultPreset = TEE_MOCKUP_PRESETS[0];
   const defaultZone = side === "front" ? FRONT_ZONE_PRESETS[0] : BACK_ZONE_PRESETS[0];
   return {
-    mockupUrl: buildDefaultTShirtSvgDataUrl(
-      side,
-      defaultColor.hex,
-      defaultColor.stroke,
-      defaultColor.shadow
-    ),
-    shirtTint: defaultColor.hex,
+    mockupUrl: defaultPreset
+      ? side === "front"
+        ? defaultPreset.frontUrl
+        : defaultPreset.backUrl
+      : buildDefaultTShirtSvgDataUrl(
+          side,
+          SHIRT_COLORS[0].hex,
+          SHIRT_COLORS[0].stroke,
+          SHIRT_COLORS[0].shadow
+        ),
+    shirtTint: defaultPreset?.swatchHex || SHIRT_COLORS[0].hex,
     presetZoneId: defaultZone.id,
     zone: { ...defaultZone },
     design: null,
@@ -259,11 +268,12 @@ export default function TShirtMockupStudio({
   onCreateProduct,
   onClose,
 }: TShirtMockupStudioProps) {
-  const [activeSide, setActiveSide] = useState<MockupSide>("front");
+  const [activeSide, setActiveSide] = useState<MockupSide>("back");
   const [sides, setSides] = useState<Record<MockupSide, SideStudioState>>({
     front: createInitialSideState("front"),
     back: createInitialSideState("back"),
   });
+  const [showDesignLibrary, setShowDesignLibrary] = useState(true);
 
   const [showPrintZoneGuide, setShowPrintZoneGuide] = useState(true);
   const [editingZoneBounds, setEditingZoneBounds] = useState(false);
@@ -362,6 +372,22 @@ export default function TShirtMockupStudio({
       ),
     }));
     flashStatus(`${activeSide === "front" ? "Front" : "Back"} tee color switched to ${color.name}.`);
+  };
+
+  const handleSelectPhotoPreset = (preset: TeeMockupPreset) => {
+    setSides((prev) => ({
+      front: {
+        ...prev.front,
+        shirtTint: preset.swatchHex,
+        mockupUrl: preset.frontUrl,
+      },
+      back: {
+        ...prev.back,
+        shirtTint: preset.swatchHex,
+        mockupUrl: preset.backUrl,
+      },
+    }));
+    flashStatus(`Loaded "${preset.name}" Front (Blank) + Back mockups!`);
   };
 
   const handleMockupFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -976,6 +1002,38 @@ export default function TShirtMockupStudio({
               />
             </div>
 
+            {/* Photo T-Shirt Presets (7 Uploaded Styles) */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold text-stone-700">
+                Your 7 T-Shirt Styles (Front Blank + Back):
+              </div>
+              <div className="grid grid-cols-7 gap-1.5">
+                {TEE_MOCKUP_PRESETS.map((preset) => {
+                  const isSelected = currentSideState.mockupUrl === (activeSide === "front" ? preset.frontUrl : preset.backUrl);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectPhotoPreset(preset)}
+                      title={preset.name}
+                      className={`group rounded-xl overflow-hidden border-2 transition-all cursor-pointer bg-white ${
+                        isSelected
+                          ? "border-[#6D1835] ring-2 ring-[#6D1835]/25 scale-105"
+                          : "border-stone-200 hover:border-stone-400"
+                      }`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={activeSide === "front" ? preset.frontUrl : preset.backUrl}
+                        alt={preset.name}
+                        className="w-full aspect-square object-cover"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Blank Tee Color Swatches */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-semibold text-stone-500">Quick Blank Tee:</span>
@@ -1194,6 +1252,57 @@ export default function TShirtMockupStudio({
               >
                 Auto-Place
               </button>
+            </div>
+
+            {/* Design Library from Downloads (36 Back Prints) */}
+            <div className="rounded-xl border border-stone-200 bg-[#FAF7F2] p-2.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-[#242124]">
+                  Your Transparent Design Library ({TEE_DESIGN_LIBRARY.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowDesignLibrary((v) => !v)}
+                  className="text-[10px] font-bold text-[#6D1835] hover:underline cursor-pointer"
+                >
+                  {showDesignLibrary ? "Hide" : "Browse"}
+                </button>
+              </div>
+              {showDesignLibrary && (
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 max-h-44 overflow-y-auto pr-1">
+                  {TEE_DESIGN_LIBRARY.map((asset) => {
+                    const active = currentSideState.design?.designUrl === asset.designUrl;
+                    return (
+                      <button
+                        key={asset.slug}
+                        type="button"
+                        onClick={async () => {
+                          const recPreset = TEE_MOCKUP_PRESETS.find(
+                            (p) => p.id === asset.recommendedMockupId
+                          );
+                          if (recPreset) {
+                            handleSelectPhotoPreset(recPreset);
+                          }
+                          await applyDesignSource(activeSide, asset.designUrl);
+                        }}
+                        title={`${asset.title} (${asset.styleNote})`}
+                        className={`rounded-lg p-1 border bg-stone-200/70 hover:bg-stone-200 transition-all cursor-pointer ${
+                          active
+                            ? "border-[#6D1835] ring-2 ring-[#6D1835]/30"
+                            : "border-stone-300/80"
+                        }`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={asset.designUrl}
+                          alt={asset.title}
+                          className="w-full aspect-square object-contain"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {currentSideState.design ? (

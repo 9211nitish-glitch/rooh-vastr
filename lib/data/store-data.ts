@@ -1,4 +1,5 @@
 import { Category, Product, Review, HomepageSection } from "@/lib/types";
+import { BACKPRINT_TEE_PRODUCTS } from "@/lib/data/backprint-tees";
 
 export interface OccasionItem {
   id: string;
@@ -959,6 +960,7 @@ export const initialProducts: Product[] = [
       }
     ],
   },
+  ...BACKPRINT_TEE_PRODUCTS,
 ];
 
 export const initialReviews: Review[] = [
@@ -1052,13 +1054,34 @@ export const STORAGE_KEYS = {
   CATEGORIES: "rooh_categories",
 };
 
+const BACKPRINT_SYNC_KEY = "rooh_backprint_tees_v1_synced";
+
 export function getStoredProducts(): Product[] {
   if (typeof window === "undefined") return initialProducts;
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
-    if (raw === null) return initialProducts;
+    if (raw === null) {
+      localStorage.setItem(BACKPRINT_SYNC_KEY, "1");
+      return initialProducts;
+    }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : initialProducts;
+    if (Array.isArray(parsed)) {
+      if (parsed.length > 0 && !localStorage.getItem(BACKPRINT_SYNC_KEY)) {
+        const existingIds = new Set(parsed.map((p: Product) => p.id));
+        const missing = BACKPRINT_TEE_PRODUCTS.filter((p) => !existingIds.has(p.id));
+        const merged = missing.length > 0 ? [...missing, ...parsed] : parsed;
+        localStorage.setItem(BACKPRINT_SYNC_KEY, "1");
+        if (missing.length > 0) {
+          localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(merged));
+        }
+        return merged;
+      }
+      if (!localStorage.getItem(BACKPRINT_SYNC_KEY)) {
+        localStorage.setItem(BACKPRINT_SYNC_KEY, "1");
+      }
+      return parsed;
+    }
+    return initialProducts;
   } catch {
     return initialProducts;
   }
