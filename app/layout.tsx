@@ -32,6 +32,9 @@ export const metadata: Metadata = {
   title: "ROOH VASTR | Wear Your Story. Gift Your Feelings.",
   description: "India's boutique emotional gifting & premium apparel brand. Discover ready-to-wear luxury collections and customized personalized print-on-demand gifts crafted with soul.",
   keywords: ["custom apparel india", "personalized gifts", "custom t-shirts", "custom mugs", "hoodies customized", "emotional gifting", "rooh vastr"],
+  verification: {
+    google: "l5V1oto3QEtGqSIQW6VdcooqJZaHkBS9vfCPj_T3ApA",
+  },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
