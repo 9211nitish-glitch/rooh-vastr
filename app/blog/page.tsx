@@ -4,37 +4,73 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   BookOpen,
-  Calendar,
   Clock,
   ArrowRight,
   Sparkles,
   Search,
-  Tag
 } from "lucide-react";
 import { GeneratedBlogDraft } from "@/app/api/ai/generate-blog/route";
 import { DEFAULT_STOREFRONT_ARTICLES } from "@/lib/data/articles-data";
 
 export default function BlogIndexPage() {
-  const [articles, setArticles] = useState<GeneratedBlogDraft[]>([]);
+  const [articles, setArticles] = useState<GeneratedBlogDraft[]>(
+    DEFAULT_STOREFRONT_ARTICLES
+  );
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("rooh_blog_posts");
-      if (stored) {
-        const parsed: GeneratedBlogDraft[] = JSON.parse(stored);
-        const liveOnly = parsed.filter((a) => a.status === "published");
-        if (liveOnly.length > 0) {
-          setArticles(liveOnly);
-          return;
+    let active = true;
+    async function loadStorefrontArticles() {
+      let localLive: GeneratedBlogDraft[] = [];
+      try {
+        const stored = localStorage.getItem("rooh_blog_posts");
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            localLive = parsed.filter(
+              (a: GeneratedBlogDraft) => a.status === "published"
+            );
+          }
         }
+      } catch {
+        localLive = [];
       }
-      setArticles(DEFAULT_STOREFRONT_ARTICLES);
-    } catch (e) {
-      console.error(e);
-      setArticles(DEFAULT_STOREFRONT_ARTICLES);
+
+      let serverLive: GeneratedBlogDraft[] = [];
+      try {
+        const res = await fetch("/api/blog", { cache: "no-store" });
+        const data = (await res.json()) as {
+          success?: boolean;
+          posts?: GeneratedBlogDraft[];
+        };
+        if (data.success && Array.isArray(data.posts)) {
+          serverLive = data.posts.filter((a) => a.status === "published");
+        }
+      } catch {
+        serverLive = [];
+      }
+
+      if (!active) return;
+
+      const seen = new Set<string>();
+      const merged: GeneratedBlogDraft[] = [];
+      for (const post of [
+        ...serverLive,
+        ...localLive,
+        ...DEFAULT_STOREFRONT_ARTICLES,
+      ]) {
+        if (!post?.slug || seen.has(post.slug)) continue;
+        seen.add(post.slug);
+        merged.push(post);
+      }
+      setArticles(merged);
     }
+
+    loadStorefrontArticles();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const categories = [
