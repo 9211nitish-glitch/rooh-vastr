@@ -89,6 +89,7 @@ export interface Product {
   is_customizable?: boolean;
   available_sizes?: string[];
   available_colors?: ProductColor[];
+  color_mockups?: Record<string, { frontUrl: string; backUrl: string }>;
   occasions?: string[];
   recipients?: string[];
   tags?: string[];

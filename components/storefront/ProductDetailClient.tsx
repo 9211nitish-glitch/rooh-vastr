@@ -98,8 +98,21 @@ export default function ProductDetailClient({
     product.name.toLowerCase().includes("frame") ||
     product.name.toLowerCase().includes("poster");
 
-  // Dynamic Gallery Images from product's actual images
+  // Apparel Color & Size State
+  const availableColors = product.available_colors || [];
+  const [selectedColor, setSelectedColor] = useState<string>(
+    availableColors[0]?.name || ""
+  );
+
+  // Dynamic Gallery Images from product's actual images or active Color Mockup
   const galleryImages = useMemo(() => {
+    const colorMockup =
+      selectedColor && product.color_mockups
+        ? product.color_mockups[selectedColor]
+        : undefined;
+    if (colorMockup) {
+      return [colorMockup.backUrl, colorMockup.frontUrl].filter(Boolean);
+    }
     const rawImages = (product.images || []).map((img) =>
       typeof img === "string" ? img : img.image_url
     );
@@ -114,7 +127,7 @@ export default function ProductDetailClient({
         ? "/images/products/custom-tshirt.jpg"
         : "/images/products/photo-mug.jpg",
     ];
-  }, [product, isApparel]);
+  }, [product, isApparel, selectedColor]);
 
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [showAllThumbnails, setShowAllThumbnails] = useState(false);
@@ -171,7 +184,9 @@ export default function ProductDetailClient({
   };
 
   const selectedVariant = isApparel
-    ? `Size: ${selectedSize}`
+    ? selectedColor
+      ? `Color: ${selectedColor} | Size: ${selectedSize}`
+      : `Size: ${selectedSize}`
     : isMug
     ? `Style: ${currentMugType.name}`
     : "Standard";
@@ -180,6 +195,7 @@ export default function ProductDetailClient({
     addToCart(
       {
         ...product,
+        primary_image: galleryImages[0] || product.primary_image,
         selling_price: price,
       },
       quantity,
@@ -193,6 +209,7 @@ export default function ProductDetailClient({
     addToCart(
       {
         ...product,
+        primary_image: galleryImages[0] || product.primary_image,
         selling_price: price,
       },
       quantity,
@@ -676,6 +693,48 @@ export default function ProductDetailClient({
                     : "Add custom text or personalization for a one-of-a-kind keepsake."}
                 </p>
               </div>
+
+              {/* Color Variant Selection (If product has studio color mockups / colors) */}
+              {availableColors.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-[#242124] flex items-center gap-1.5">
+                      <span>T-Shirt Color:</span>
+                      <span className="text-[#5B132B]">{selectedColor}</span>
+                    </label>
+                    <span className="text-[10px] text-stone-600 font-medium">
+                      {availableColors.length} Studio Shades (Back Print + Blank Front)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {availableColors.map((clr) => {
+                      const isClrSelected = selectedColor === clr.name;
+                      return (
+                        <button
+                          key={clr.name}
+                          type="button"
+                          onClick={() => {
+                            setSelectedColor(clr.name);
+                            setActiveImageIndex(0);
+                          }}
+                          title={clr.name}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition-all cursor-pointer ${
+                            isClrSelected
+                              ? "border-[#5B132B] bg-[#5B132B]/10 text-[#5B132B] ring-1 ring-[#5B132B]"
+                              : "border-[#EAE0D5] bg-white text-stone-700 hover:border-[#5B132B]/50"
+                          }`}
+                        >
+                          <span
+                            style={{ backgroundColor: clr.hex }}
+                            className="w-4 h-4 rounded-full border border-stone-300 shrink-0"
+                          />
+                          <span>{clr.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* 1. Size Selection (If Apparel) */}
               {isApparel && (

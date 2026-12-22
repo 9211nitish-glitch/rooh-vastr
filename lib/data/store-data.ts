@@ -1054,7 +1054,7 @@ export const STORAGE_KEYS = {
   CATEGORIES: "rooh_categories",
 };
 
-const BACKPRINT_SYNC_KEY = "rooh_backprint_tees_v1_synced";
+const BACKPRINT_SYNC_KEY = "rooh_backprint_tees_v2_synced";
 
 export function getStoredProducts(): Product[] {
   if (typeof window === "undefined") return initialProducts;
@@ -1067,13 +1067,16 @@ export function getStoredProducts(): Product[] {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
       if (parsed.length > 0 && !localStorage.getItem(BACKPRINT_SYNC_KEY)) {
-        const existingIds = new Set(parsed.map((p: Product) => p.id));
+        const bpById = new Map(BACKPRINT_TEE_PRODUCTS.map((p) => [p.id, p]));
+        // Refresh any existing back-print tee entries with 7-color mockups, and prepend any missing ones
+        const updatedExisting = parsed.map((p: Product) =>
+          bpById.has(p.id) ? bpById.get(p.id)! : p
+        );
+        const existingIds = new Set(updatedExisting.map((p: Product) => p.id));
         const missing = BACKPRINT_TEE_PRODUCTS.filter((p) => !existingIds.has(p.id));
-        const merged = missing.length > 0 ? [...missing, ...parsed] : parsed;
+        const merged = missing.length > 0 ? [...missing, ...updatedExisting] : updatedExisting;
         localStorage.setItem(BACKPRINT_SYNC_KEY, "1");
-        if (missing.length > 0) {
-          localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(merged));
-        }
+        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(merged));
         return merged;
       }
       if (!localStorage.getItem(BACKPRINT_SYNC_KEY)) {

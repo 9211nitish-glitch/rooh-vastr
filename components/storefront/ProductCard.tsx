@@ -90,13 +90,34 @@ export default function ProductCard({ product, showAddToCart = true }: ProductCa
             {product.name}
           </h3>
 
-          {/* Star Rating */}
-          <div className="flex items-center gap-1.5 mt-1.5">
-            <div className="flex items-center text-amber-500">
-              <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+          {/* Star Rating + Color Dots */}
+          <div className="flex items-center justify-between gap-1.5 mt-1.5">
+            <div className="flex items-center gap-1.5">
+              <div className="flex items-center text-amber-500">
+                <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+              </div>
+              <span className="text-[11px] font-semibold text-stone-700">4.8</span>
+              <span className="text-[10px] text-stone-600 font-medium">(120)</span>
             </div>
-            <span className="text-[11px] font-semibold text-stone-700">4.8</span>
-            <span className="text-[10px] text-stone-600 font-medium">(120)</span>
+            {product.available_colors && product.available_colors.length > 1 && (
+              <div
+                className="flex items-center gap-0.5"
+                title={`${product.available_colors.length} T-shirt colors available`}
+              >
+                {product.available_colors.slice(0, 5).map((clr) => (
+                  <span
+                    key={clr.name}
+                    style={{ backgroundColor: clr.hex }}
+                    className="w-2.5 h-2.5 rounded-full border border-stone-300"
+                  />
+                ))}
+                {product.available_colors.length > 5 && (
+                  <span className="text-[9px] font-bold text-stone-500 ml-0.5">
+                    +{product.available_colors.length - 5}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Price & Discount Row */}
