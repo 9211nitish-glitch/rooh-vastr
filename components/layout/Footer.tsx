@@ -178,14 +178,14 @@ export default function Footer() {
         </div>
       </footer>
 
-      {/* Floating WhatsApp Quick Action Button - Stacked above AI Concierge button */}
+      {/* Floating WhatsApp Quick Action Button - Stacked cleanly above AI Concierge button */}
       <a
         href="https://wa.me/919654861504?text=Hi%20Rooh%20Vastr%2C%20I%20would%20like%20to%20customize%20a%20gift!"
         target="_blank"
         rel="noreferrer"
         aria-label="Chat on WhatsApp"
         title="Direct WhatsApp Desk"
-        className="fixed bottom-40 right-4 sm:bottom-36 sm:right-6 md:bottom-24 md:right-8 z-40 w-12 h-12 sm:w-13 sm:h-13 rounded-full bg-[#25D366] hover:bg-[#20ba59] text-white flex items-center justify-center shadow-lg hover:shadow-xl hover:scale-105 transition-all"
+        className="fixed bottom-[152px] right-4 sm:bottom-[156px] sm:right-6 md:bottom-[138px] md:right-6 z-40 w-12 h-12 rounded-full bg-[#25D366] hover:bg-[#20ba59] text-white flex items-center justify-center shadow-lg hover:shadow-xl hover:scale-105 transition-all"
       >
         <MessageCircle className="w-6 h-6 sm:w-7 sm:h-7 fill-white text-[#25D366]" />
       </a>
