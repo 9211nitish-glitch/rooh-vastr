@@ -28,6 +28,7 @@ import {
   Bot,
   Shirt,
 } from "lucide-react";
+import { BACKPRINT_TEE_PRODUCTS } from "@/lib/data/backprint-tees";
 import ImageUploadField from "@/components/admin/ImageUploadField";
 import TShirtMockupStudio, {
   MOCKUP_HANDOFF_KEY,
@@ -419,12 +420,24 @@ export default function AdminProductsPage() {
   const handleResetToDefaults = () => {
     if (
       confirm(
-        "Are you sure you want to reset your catalog to Rooh Vastr's curated default 20 designs (including all T-Shirts, Collar T-Shirts, Mugs, and Keychains)? Any custom products created locally will be replaced."
+        `Are you sure you want to restore all ${initialProducts.length} curated Rooh Vastr products (including the 36 Back-Print Oversized Tees with 7 colors + SEO/GEO, Polos, Mugs & Gifts)? Any custom products created locally will be replaced.`
       )
     ) {
       persistProducts(initialProducts);
-      showToast("Catalog reset to 20 fresh Rooh Vastr designs!");
+      showToast(`Catalog restored to ${initialProducts.length} Rooh Vastr products!`);
     }
+  };
+
+  const handleLoadBackprintTees = () => {
+    const existingIds = new Set(products.map((p) => p.id));
+    const missing = BACKPRINT_TEE_PRODUCTS.filter((p) => !existingIds.has(p.id));
+    const bpById = new Map(BACKPRINT_TEE_PRODUCTS.map((p) => [p.id, p]));
+    const updated = [
+      ...missing,
+      ...products.map((p) => (bpById.has(p.id) ? bpById.get(p.id)! : p)),
+    ];
+    persistProducts(updated);
+    showToast(`Synced ${BACKPRINT_TEE_PRODUCTS.length} Back-Print Tees (7 colors + SEO & GEO) into Admin Catalog!`);
   };
 
   const handleSaveProduct = (e: React.FormEvent) => {
@@ -628,10 +641,10 @@ export default function AdminProductsPage() {
           <button
             type="button"
             onClick={handleResetToDefaults}
-            className="px-4 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-2xl transition-all flex items-center gap-1.5"
-            title="Restore catalog to the 20 fresh distinct designs"
+            className="px-4 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-2xl transition-all flex items-center gap-1.5 cursor-pointer"
+            title={`Restore full catalog (${initialProducts.length} products)`}
           >
-            <RotateCcw className="w-3.5 h-3.5 text-stone-500" /> Reset to 20 Fresh Designs
+            <RotateCcw className="w-3.5 h-3.5 text-stone-500" /> Restore Full Catalog ({initialProducts.length})
           </button>
 
           <button
@@ -733,9 +746,27 @@ export default function AdminProductsPage() {
             <tbody className="divide-y divide-stone-100">
               {filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-stone-400">
-                    <Package className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                    No products found matching your filter criteria.
+                  <td colSpan={8} className="py-12 text-center text-stone-400 space-y-3">
+                    <Package className="w-8 h-8 mx-auto opacity-40" />
+                    <div>No products found matching your filter criteria.</div>
+                    {products.length === 0 && (
+                      <div className="flex flex-wrap justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleLoadBackprintTees}
+                          className="px-4 py-2 rounded-xl bg-[#6D1835] text-white text-xs font-bold hover:bg-[#521026] cursor-pointer"
+                        >
+                          Sync 36 Back-Print Tees (7 Colors + SEO/GEO)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleResetToDefaults}
+                          className="px-4 py-2 rounded-xl bg-stone-100 text-stone-700 text-xs font-bold hover:bg-stone-200 cursor-pointer"
+                        >
+                          Restore Full Catalog ({initialProducts.length})
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ) : (
