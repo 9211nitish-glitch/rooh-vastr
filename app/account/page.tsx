@@ -389,8 +389,8 @@ export default function AccountPage() {
           </div>
         </div>
 
-        {/* Mobile Horizontal Pill Navigation */}
-        <div className="flex lg:hidden items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+        {/* Mobile 2x2 Clean Pill Grid (no text cutoffs on narrow screens) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 lg:hidden">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -399,13 +399,13 @@ export default function AccountPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-2xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                   active
                     ? 'bg-[#6D1835] text-white shadow-xs'
                     : 'bg-white border border-stone-200 text-stone-600'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{tab.label}</span>
                 {tab.badge !== undefined && (
                   <span
@@ -482,13 +482,13 @@ export default function AccountPage() {
             {/* ORDERS TAB */}
             {activeTab === 'orders' && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#242124]">
                     Order History
                   </h2>
                   <Link
                     href="/shop"
-                    className="text-xs font-bold text-[#6D1835] hover:underline whitespace-nowrap"
+                    className="hidden sm:inline-flex text-xs font-bold text-[#6D1835] hover:underline whitespace-nowrap"
                   >
                     Shop Collections &rarr;
                   </Link>

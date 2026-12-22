@@ -233,16 +233,16 @@ export default function Header() {
   return (
     <>
       {/* 1. Top Announcement Bar */}
-      <div className="bg-[#6D1835] text-white text-[10px] sm:text-xs py-1.5 px-3 sm:px-4 transition-all overflow-hidden">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 font-medium truncate">
-            <span className="truncate">Free delivery on orders above ₹499</span>
+      <div className="bg-[#6D1835] text-white text-[10px] sm:text-xs py-1.5 px-2.5 sm:px-4 transition-all overflow-hidden w-full">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1 font-medium truncate min-w-0">
+            <span className="truncate">Free delivery over ₹499</span>
           </div>
-          <div className="hidden sm:flex items-center justify-center text-center gap-1.5 font-medium shrink-0">
+          <div className="hidden md:flex items-center justify-center text-center gap-1.5 font-medium shrink-0">
             <span className="opacity-80">❤</span>
             <span>Your Ideas. Our Prints. Made with Meaning.</span>
           </div>
-          <div className="flex items-center gap-2.5 text-[10px] sm:text-[11px] shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 text-[10px] sm:text-[11px] shrink-0">
             <div
               className="inline-flex items-center rounded-full bg-white/15 border border-white/25 p-0.5"
               title="Switch store region catalog"
@@ -250,7 +250,7 @@ export default function Header() {
               <button
                 type="button"
                 onClick={() => setMarketOverride("india")}
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold transition cursor-pointer ${
                   market === "india"
                     ? "bg-white text-[#6D1835]"
                     : "text-white/85 hover:text-white"
@@ -261,7 +261,7 @@ export default function Header() {
               <button
                 type="button"
                 onClick={() => setMarketOverride("international")}
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer flex items-center gap-1 ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold transition cursor-pointer flex items-center gap-1 ${
                   market === "international"
                     ? "bg-white text-[#6D1835]"
                     : "text-white/85 hover:text-white"
@@ -275,53 +275,51 @@ export default function Header() {
               href="https://wa.me/919654861504" 
               target="_blank" 
               rel="noreferrer"
-              className="flex items-center gap-1 hover:text-amber-200 transition-colors"
+              className="hidden sm:flex items-center gap-1 hover:text-amber-200 transition-colors"
             >
               <MessageCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-300" />
-              <span className="hidden xs:inline">Custom Orders</span>
-              <span className="xs:hidden">WhatsApp</span>
+              <span>WhatsApp</span>
             </a>
           </div>
         </div>
       </div>
 
       {/* 2. Main Header Bar */}
-      <header className="sticky top-0 z-40 bg-white border-b border-stone-200 shadow-[0_2px_10px_rgba(0,0,0,0.03)] transition-all">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16 sm:h-20 gap-2 sm:gap-4">
-            {/* Mobile menu trigger */}
-            <div className="flex items-center lg:hidden">
+      <header className="sticky top-0 z-40 w-full bg-white border-b border-stone-200 shadow-[0_2px_10px_rgba(0,0,0,0.03)] transition-all">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-14 sm:h-20 gap-1.5 sm:gap-4 min-w-0">
+            {/* Mobile menu trigger + Brand Logo */}
+            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                className="p-1.5 -ml-1 rounded-md text-[#242124] hover:text-[#6D1835] focus:outline-none"
+                className="lg:hidden p-1.5 -ml-1 rounded-md text-[#242124] hover:text-[#6D1835] focus:outline-none shrink-0"
                 aria-label="Toggle Navigation"
               >
-                {isMobileMenuOpen ? <X className="w-5 h-5 sm:w-6 sm:h-6" /> : <Menu className="w-5 h-5 sm:w-6 sm:h-6" />}
+                {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
               </button>
-            </div>
 
-            {/* Brand Logo & Tagline */}
-            <Link href="/" className="flex items-center gap-2.5 sm:gap-3 group shrink-0 text-left">
-              <div className="relative w-9 h-9 sm:w-11 sm:h-11 rounded-full overflow-hidden border border-[#D4AF37]/60 shadow-xs shrink-0 bg-[#FAF7F2]">
-                <Image
-                  src="/images/brand/logo.jpg"
-                  alt="Rooh Vastr Logo"
-                  width={44}
-                  height={44}
-                  className="object-cover w-full h-full"
-                  priority
-                />
-              </div>
-              <div className="flex flex-col">
-                <span className="font-serif text-xl sm:text-2xl font-bold tracking-wider text-[#6D1835] group-hover:text-[#4F1026] transition-colors leading-none">
-                  ROOH VASTR
-                </span>
-                <span className="text-[7.5px] sm:text-[9px] uppercase tracking-[0.16em] sm:tracking-[0.22em] text-[#7A2843] font-bold mt-0.5 sm:mt-1 truncate max-w-[190px] sm:max-w-none">
-                  Wear Your Story, Gift Your Feelings
-                </span>
-              </div>
-            </Link>
+              <Link href="/" className="flex items-center gap-2 sm:gap-3 group min-w-0 text-left">
+                <div className="relative w-8 h-8 sm:w-11 sm:h-11 rounded-full overflow-hidden border border-[#D4AF37]/60 shadow-xs shrink-0 bg-[#FAF7F2]">
+                  <Image
+                    src="/images/brand/logo.jpg"
+                    alt="Rooh Vastr Logo"
+                    width={44}
+                    height={44}
+                    className="object-cover w-full h-full"
+                    priority
+                  />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="font-serif text-base sm:text-2xl font-bold tracking-wide sm:tracking-wider text-[#6D1835] group-hover:text-[#4F1026] transition-colors leading-none whitespace-nowrap">
+                    ROOH VASTR
+                  </span>
+                  <span className="hidden sm:block text-[9px] uppercase tracking-[0.22em] text-[#7A2843] font-bold mt-1 whitespace-nowrap">
+                    Wear Your Story, Gift Your Feelings
+                  </span>
+                </div>
+              </Link>
+            </div>
 
             {/* Centered Search Bar (Desktop) */}
             <form onSubmit={handleSearchSubmit} className="hidden md:flex items-center flex-1 max-w-xl mx-4">
@@ -389,7 +387,7 @@ export default function Header() {
                     <button
                       type="button"
                       onClick={handleGlobalLogout}
-                      className="flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold text-rose-700 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer"
+                      className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold text-rose-700 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer"
                       title="Log Out"
                     >
                       <LogOut className="w-3.5 h-3.5" />

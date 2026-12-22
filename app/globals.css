@@ -29,6 +29,12 @@
   --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
 }
 
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
 body {
   background-color: var(--ivory);
   color: var(--charcoal);

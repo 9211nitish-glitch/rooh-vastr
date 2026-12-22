@@ -372,7 +372,7 @@ export default function AIChatbotWidget() {
   return (
     <>
       {/* Floating Launcher Button */}
-      <div className="fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end gap-2">
+      <div className="fixed bottom-4 right-3 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end gap-2">
         {!isOpen && (
           <button
             type="button"
@@ -389,7 +389,7 @@ export default function AIChatbotWidget() {
           type="button"
           onClick={() => setIsOpen(!isOpen)}
           aria-label={isOpen ? "Close AI Assistant" : "Open AI Assistant"}
-          className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-white shadow-xl transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer ${
+          className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-white shadow-xl transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer ${
             isOpen
               ? "bg-[#242124] rotate-90"
               : "bg-gradient-to-tr from-[#541223] via-[#6D1835] to-[#8A1F44] hover:shadow-2xl border-2 border-[#D4AF37]/40 ring-4 ring-[#541223]/20"
