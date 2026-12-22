@@ -135,7 +135,10 @@ export const SEED_OCCASIONS: OccasionItem[] = [
 ];
 
 export const initialProducts: Product[] = [
-  // --- T-SHIRTS (DISTINCT DESIGNS) ---
+  // --- SIGNATURE BACK-PRINT OVERSIZED TEES (ALL 7 COLORS + SEO/GEO) ---
+  ...BACKPRINT_TEE_PRODUCTS,
+
+  // --- ADDITIONAL GIFTING & APPAREL ESSENTIALS ---
   {
     id: "prod-mandala-oversized-tee",
     name: "Aura Mandala Heavyweight Oversized Tee",
@@ -960,7 +963,6 @@ export const initialProducts: Product[] = [
       }
     ],
   },
-  ...BACKPRINT_TEE_PRODUCTS,
 ];
 
 export const initialReviews: Review[] = [

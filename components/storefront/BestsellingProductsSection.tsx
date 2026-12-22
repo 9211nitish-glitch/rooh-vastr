@@ -15,6 +15,7 @@ interface BestsellingProductsSectionProps {
 export default function BestsellingProductsSection({ products: initialProducts }: BestsellingProductsSectionProps) {
   const { isProductVisibleInMarket } = useMarket();
   const [productList, setProductList] = useState<Product[]>(initialProducts);
+  const [hasSyncedStorage, setHasSyncedStorage] = useState(false);
   const [activeTab, setActiveTab] = useState<"bestsellers" | "new" | "sale">("bestsellers");
 
   useEffect(() => {
@@ -22,8 +23,10 @@ export default function BestsellingProductsSection({ products: initialProducts }
       try {
         const stored = getStoredProducts();
         setProductList(stored as unknown as Product[]);
+        setHasSyncedStorage(true);
       } catch (e) {
         console.error("Failed to sync bestsellers:", e);
+        setHasSyncedStorage(true);
       }
     };
     const t = setTimeout(syncProducts, 0);
@@ -37,13 +40,18 @@ export default function BestsellingProductsSection({ products: initialProducts }
     };
   }, []);
 
-  // Filter based on active tab & Geo-Market visibility
+  // Filter based on active status, active tab & Geo-Market visibility
   const displayedProducts = React.useMemo(() => {
-    const marketFiltered = productList.filter((p) => isProductVisibleInMarket(p));
+    const marketFiltered = productList.filter(
+      (p) => p.is_active !== false && isProductVisibleInMarket(p)
+    );
     if (activeTab === "bestsellers") {
-      return marketFiltered.slice(0, 6);
+      const sorted = [...marketFiltered].sort(
+        (a, b) => Number(Boolean(b.is_bestseller)) - Number(Boolean(a.is_bestseller))
+      );
+      return sorted.slice(0, 6);
     } else if (activeTab === "new") {
-      return [...marketFiltered].reverse().slice(0, 6);
+      return marketFiltered.slice(0, 6);
     } else {
       return marketFiltered
         .filter((p) => p.selling_price !== undefined && p.regular_price > p.selling_price)
@@ -109,11 +117,17 @@ export default function BestsellingProductsSection({ products: initialProducts }
       </div>
 
       {/* 6 Products Grid matching Image 1 */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        {displayedProducts.map((prod) => (
-          <ProductCard key={prod.id} product={prod} />
-        ))}
-      </div>
+      {hasSyncedStorage && displayedProducts.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-stone-200 bg-[#FAF7F2] py-10 text-center text-xs text-stone-500">
+          Abhi catalog mein koi active product nahi hai — Admin Products se naye products publish karein.
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+          {displayedProducts.map((prod) => (
+            <ProductCard key={prod.id} product={prod} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }

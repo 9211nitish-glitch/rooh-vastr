@@ -190,7 +190,7 @@ function ShopCatalog() {
   }, []);
 
   const marketProducts = useMemo(
-    () => allProducts.filter((p) => isProductVisibleInMarket(p)),
+    () => allProducts.filter((p) => p.is_active !== false && isProductVisibleInMarket(p)),
     [allProducts, isProductVisibleInMarket]
   );
 
