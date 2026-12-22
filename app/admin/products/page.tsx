@@ -9,7 +9,7 @@ import {
   saveStoredProducts,
   initialProducts,
 } from "@/lib/data/store-data";
-import { Product } from "@/lib/types";
+import { Product, MarketScope } from "@/lib/types";
 import { formatPrice } from "@/lib/utils";
 import {
   Package,
@@ -98,6 +98,7 @@ export default function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>(SEED_PRODUCTS);
   const [search, setSearch] = useState("");
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("all");
+  const [selectedMarketFilter, setSelectedMarketFilter] = useState<"all" | MarketScope>("all");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -121,6 +122,8 @@ export default function AdminProductsPage() {
   const [supplierCost, setSupplierCost] = useState("");
   const [dropshipDispatchDays, setDropshipDispatchDays] = useState("3–5 Business Days");
   const [dropshipPrepaidOnly, setDropshipPrepaidOnly] = useState(true);
+  const [marketScope, setMarketScope] = useState<MarketScope>("both");
+  const [intlPriceUsd, setIntlPriceUsd] = useState("");
 
   // AI SEO & GEO State
   const [seoTitle, setSeoTitle] = useState("");
@@ -177,8 +180,28 @@ export default function AdminProductsPage() {
       (p.category_name && p.category_name.toLowerCase() === selectedCategoryFilter.toLowerCase()) ||
       (p.category_id && p.category_id.toLowerCase().includes(selectedCategoryFilter.toLowerCase()));
 
-    return matchesSearch && matchesCat;
+    const prodMarket: MarketScope = p.market_scope || "both";
+    const matchesMarket =
+      selectedMarketFilter === "all" || prodMarket === selectedMarketFilter;
+
+    return matchesSearch && matchesCat && matchesMarket;
   });
+
+  const handleChangeMarketScope = (id: string, nextScope: MarketScope) => {
+    const updated = products.map((p) =>
+      p.id === id ? { ...p, market_scope: nextScope } : p
+    );
+    persistProducts(updated);
+    showToast(
+      `Market visibility set to ${
+        nextScope === "india"
+          ? "India Only (National)"
+          : nextScope === "international"
+          ? "International Only (Global)"
+          : "Both India & International"
+      }.`
+    );
+  };
 
   const openAddModal = () => {
     setEditingProductId(null);
@@ -199,6 +222,8 @@ export default function AdminProductsPage() {
     setSupplierCost("");
     setDropshipDispatchDays("3–5 Business Days");
     setDropshipPrepaidOnly(true);
+    setMarketScope("both");
+    setIntlPriceUsd("");
     setSeoTitle("");
     setSeoDescription("");
     setSeoKeywordsText("");
@@ -242,6 +267,8 @@ export default function AdminProductsPage() {
     setSupplierCost(p.supplier_cost ? String(p.supplier_cost) : "");
     setDropshipDispatchDays(p.dropship_dispatch_days || "3–5 Business Days");
     setDropshipPrepaidOnly(p.dropship_prepaid_only !== false);
+    setMarketScope(p.market_scope || "both");
+    setIntlPriceUsd(p.international_price_usd ? String(p.international_price_usd) : "");
     setNewMaterial(p.material || "High Quality Fabric / Composite");
     const primaryUrl =
       p.primary_image ||
@@ -423,6 +450,9 @@ export default function AdminProductsPage() {
           dropship_dispatch_days:
             newType === "dropship" ? dropshipDispatchDays.trim() || "3–5 Business Days" : undefined,
           dropship_prepaid_only: newType === "dropship" ? dropshipPrepaidOnly : undefined,
+          market_scope: marketScope,
+          international_price_usd:
+            Number(intlPriceUsd) > 0 ? Number(intlPriceUsd) : undefined,
           seo_title: seoTitle.trim() || undefined,
           seo_description: seoDescription.trim() || undefined,
           seo_keywords: parsedKeywords.length > 0 ? parsedKeywords : undefined,
@@ -489,6 +519,9 @@ export default function AdminProductsPage() {
       dropship_dispatch_days:
         newType === "dropship" ? dropshipDispatchDays.trim() || "3–5 Business Days" : undefined,
       dropship_prepaid_only: newType === "dropship" ? dropshipPrepaidOnly : undefined,
+      market_scope: marketScope,
+      international_price_usd:
+        Number(intlPriceUsd) > 0 ? Number(intlPriceUsd) : undefined,
       is_active: true,
       is_featured: true,
       is_bestseller: false,
@@ -577,7 +610,7 @@ export default function AdminProductsPage() {
 
       {/* Filters & Search Toolbar */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-        <div className="md:col-span-8 bg-white p-3 rounded-2xl border border-stone-200/80 shadow-xs flex items-center gap-3">
+        <div className="md:col-span-6 bg-white p-3 rounded-2xl border border-stone-200/80 shadow-xs flex items-center gap-3">
           <Search className="w-4 h-4 text-stone-400 ml-1" />
           <input
             type="text"
@@ -596,7 +629,7 @@ export default function AdminProductsPage() {
           )}
         </div>
 
-        <div className="md:col-span-4 bg-white p-3 rounded-2xl border border-stone-200/80 shadow-xs flex items-center gap-2">
+        <div className="md:col-span-3 bg-white p-3 rounded-2xl border border-stone-200/80 shadow-xs flex items-center gap-2">
           <SlidersHorizontal className="w-4 h-4 text-stone-400 ml-1" />
           <select
             value={selectedCategoryFilter}
@@ -618,6 +651,20 @@ export default function AdminProductsPage() {
             })}
           </select>
         </div>
+
+        <div className="md:col-span-3 bg-white p-3 rounded-2xl border border-stone-200/80 shadow-xs flex items-center gap-2">
+          <Globe className="w-4 h-4 text-[#6D1835] ml-1 shrink-0" />
+          <select
+            value={selectedMarketFilter}
+            onChange={(e) => setSelectedMarketFilter(e.target.value as "all" | MarketScope)}
+            className="w-full text-xs font-semibold text-[#242124] focus:outline-none bg-transparent"
+          >
+            <option value="all">All Geo-Markets</option>
+            <option value="india">🇮🇳 India Only (National)</option>
+            <option value="international">🌍 International Only</option>
+            <option value="both">🌐 Both India &amp; Global</option>
+          </select>
+        </div>
       </div>
 
       {/* Products Table Card */}
@@ -629,6 +676,7 @@ export default function AdminProductsPage() {
                 <th className="py-4 px-6">Product</th>
                 <th className="py-4 px-4">Category</th>
                 <th className="py-4 px-4">Fulfillment Type</th>
+                <th className="py-4 px-4">Geo-Market</th>
                 <th className="py-4 px-4">Price</th>
                 <th className="py-4 px-4 text-center">Featured</th>
                 <th className="py-4 px-4 text-center">Status</th>
@@ -638,7 +686,7 @@ export default function AdminProductsPage() {
             <tbody className="divide-y divide-stone-100">
               {filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-stone-400">
+                  <td colSpan={8} className="py-12 text-center text-stone-400">
                     <Package className="w-8 h-8 mx-auto mb-2 opacity-40" />
                     No products found matching your filter criteria.
                   </td>
@@ -697,6 +745,28 @@ export default function AdminProductsPage() {
                             Ready to Wear
                           </span>
                         )}
+                      </td>
+
+                      {/* Geo-Market 1-Click Switcher */}
+                      <td className="py-4 px-4">
+                        <select
+                          value={p.market_scope || "both"}
+                          onChange={(e) =>
+                            handleChangeMarketScope(p.id, e.target.value as MarketScope)
+                          }
+                          aria-label={`Geo market for ${p.name}`}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer focus:outline-none ${
+                            p.market_scope === "india"
+                              ? "bg-orange-50 text-orange-800 border-orange-200"
+                              : p.market_scope === "international"
+                              ? "bg-sky-50 text-sky-800 border-sky-200"
+                              : "bg-stone-50 text-stone-700 border-stone-200"
+                          }`}
+                        >
+                          <option value="both">🌐 Both</option>
+                          <option value="india">🇮🇳 India Only</option>
+                          <option value="international">🌍 Intl Only</option>
+                        </select>
                       </td>
 
                       {/* Price */}
@@ -1045,6 +1115,57 @@ export default function AdminProductsPage() {
                 </div>
               )}
 
+              {/* Geo-Market Visibility (National India vs International Global) */}
+              <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-sky-950 flex items-center gap-1.5">
+                      <Globe className="w-4 h-4 text-sky-700" />
+                      <span>Geo-Market Visibility (National India vs International)</span>
+                    </div>
+                    <p className="text-[11px] text-sky-800/80 mt-0.5">
+                      Chunein ki yeh product sirf Indian visitors (`🇮🇳`) ko dikhe, sirf International visitors (`🌍`) ko dikhe, ya dono ko.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                      Target Market Scope *
+                    </label>
+                    <select
+                      value={marketScope}
+                      onChange={(e) => setMarketScope(e.target.value as MarketScope)}
+                      className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs font-semibold"
+                    >
+                      <option value="both">🌐 Both India &amp; International Visitors</option>
+                      <option value="india">🇮🇳 India Only (National Store — e.g. DeoDap)</option>
+                      <option value="international">🌍 International Only (Global Store — USD)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                      International Price (USD $) — Optional
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={marketScope === "india"}
+                      placeholder={
+                        Number(newPrice) > 0
+                          ? `Auto ~$${Math.max(1, Math.round(Number(newPrice) / 84))} USD`
+                          : "Auto converted from INR"
+                      }
+                      value={intlPriceUsd}
+                      onChange={(e) => setIntlPriceUsd(e.target.value)}
+                      className="w-full px-3 py-2 bg-white disabled:bg-stone-100 border border-stone-300 rounded-xl text-xs font-bold text-sky-900"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <ImageUploadField
                 label="Primary Product Image (Front View)"
                 value={newImage}
@@ -1115,7 +1236,58 @@ export default function AdminProductsPage() {
                   </div>
                 )}
 
-                <ImageUploadField
+                {/* Geo-Market Visibility (National India vs International Global) */}
+              <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-sky-950 flex items-center gap-1.5">
+                      <Globe className="w-4 h-4 text-sky-700" />
+                      <span>Geo-Market Visibility (National India vs International)</span>
+                    </div>
+                    <p className="text-[11px] text-sky-800/80 mt-0.5">
+                      Chunein ki yeh product sirf Indian visitors (`🇮🇳`) ko dikhe, sirf International visitors (`🌍`) ko dikhe, ya dono ko.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                      Target Market Scope *
+                    </label>
+                    <select
+                      value={marketScope}
+                      onChange={(e) => setMarketScope(e.target.value as MarketScope)}
+                      className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs font-semibold"
+                    >
+                      <option value="both">🌐 Both India &amp; International Visitors</option>
+                      <option value="india">🇮🇳 India Only (National Store — e.g. DeoDap)</option>
+                      <option value="international">🌍 International Only (Global Store — USD)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                      International Price (USD $) — Optional
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={marketScope === "india"}
+                      placeholder={
+                        Number(newPrice) > 0
+                          ? `Auto ~$${Math.max(1, Math.round(Number(newPrice) / 84))} USD`
+                          : "Auto converted from INR"
+                      }
+                      value={intlPriceUsd}
+                      onChange={(e) => setIntlPriceUsd(e.target.value)}
+                      className="w-full px-3 py-2 bg-white disabled:bg-stone-100 border border-stone-300 rounded-xl text-xs font-bold text-sky-900"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <ImageUploadField
                   label="Add Another Angle Photo (Upload or Paste URL)"
                   value={pendingAngleUrl}
                   onChange={(url) => {

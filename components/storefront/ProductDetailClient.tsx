@@ -9,7 +9,7 @@ import { getSingleVsBundleOptions } from "@/lib/pricing/bundle";
 import { isDelhiNcrPincode } from "@/lib/shipping/porter";
 import { useCart } from "@/lib/context/CartContext";
 import { useWishlist } from "@/lib/context/WishlistContext";
-import { formatPrice } from "@/lib/utils";
+import { useMarket } from "@/lib/context/MarketContext";
 import ProductCard from "./ProductCard";
 import {
   Star,
@@ -77,6 +77,7 @@ export default function ProductDetailClient({
   const imageContainerRef = useRef<HTMLDivElement>(null);
   const { addToCart, setIsCartOpen } = useCart();
   const { isInWishlist, toggleWishlist } = useWishlist();
+  const { market, setMarketOverride, isProductVisibleInMarket, formatMarketAmount } = useMarket();
   const isWishlisted = isInWishlist(product.id);
 
   // Category determination
@@ -513,6 +514,23 @@ export default function ProductDetailClient({
           <div className="lg:col-span-6 space-y-5">
             {/* Title & Subtitle */}
             <div className="space-y-1">
+              {!isProductVisibleInMarket(product) && (
+                <div className="mb-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    This item is configured for our{" "}
+                    {product.market_scope === "india" ? "🇮🇳 India Store" : "🌍 International Store"}.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMarketOverride(product.market_scope === "india" ? "india" : "international")
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-[#5B132B] text-white text-[10px] font-bold cursor-pointer"
+                  >
+                    Switch to {product.market_scope === "india" ? "India" : "International"} Store
+                  </button>
+                </div>
+              )}
               <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#242124] tracking-tight">
                 {product.name}
               </h1>
@@ -537,10 +555,10 @@ export default function ProductDetailClient({
             {/* Price Line */}
             <div className="flex items-center gap-3">
               <span className="font-serif text-3xl font-bold text-[#242124]">
-                {formatPrice(price)}
+                {formatMarketAmount(price, product.international_price_usd)}
               </span>
               <span className="text-base text-stone-600 line-through">
-                {formatPrice(regularPrice)}
+                {formatMarketAmount(regularPrice)}
               </span>
               <span className="px-2 py-0.5 rounded bg-[#FFF0E6] text-[#8C3204] text-xs font-bold">
                 {discountPercent}% OFF
@@ -886,7 +904,9 @@ export default function ProductDetailClient({
                     )}
                   </span>
                   <div className="text-[11px] text-gray-500 mt-0.5">
-                    {product.product_type === "dropship"
+                    {market === "international"
+                      ? "Global Express Shipping (6–10 Business Days) • Priced in USD"
+                      : product.product_type === "dropship"
                       ? `Shipped directly by verified partner (${
                           product.dropship_dispatch_days || "3–5 Business Days"
                         })${

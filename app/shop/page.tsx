@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useSearchParams, useRouter } from "next/navigation";
 import { SEED_PRODUCTS, getStoredProducts } from "@/lib/data/store-data";
+import { useMarket } from "@/lib/context/MarketContext";
 import type { Product } from "@/lib/types";
 import ProductCard from "@/components/storefront/ProductCard";
 import DualPromoBanners from "@/components/storefront/DualPromoBanners";
@@ -159,6 +160,7 @@ const CATEGORY_HERO_META: Record<
 function ShopCatalog() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { market, setMarketOverride, isProductVisibleInMarket } = useMarket();
   const categoryParam = searchParams.get("category");
   const searchQueryParam = searchParams.get("search");
   const occasionParam = searchParams.get("occasion");
@@ -187,10 +189,15 @@ function ShopCatalog() {
     };
   }, []);
 
-  // Dynamic Category Counts
+  const marketProducts = useMemo(
+    () => allProducts.filter((p) => isProductVisibleInMarket(p)),
+    [allProducts, isProductVisibleInMarket]
+  );
+
+  // Dynamic Category Counts (scoped to active Geo-Market)
   const categoriesList = useMemo(() => {
     return CATEGORY_DEFINITIONS.map((cat) => {
-      const count = allProducts.filter((p) => {
+      const count = marketProducts.filter((p) => {
         const prodCat = normalizeCategory(
           `${p.category_id || ""} ${p.category_name || ""} ${p.slug || ""}`
         );
@@ -198,7 +205,7 @@ function ShopCatalog() {
       }).length;
       return { ...cat, count };
     });
-  }, [allProducts]);
+  }, [marketProducts]);
 
   const initialCat = useMemo(() => {
     if (!categoryParam) return [];
@@ -350,7 +357,7 @@ function ShopCatalog() {
 
   // Filter and sort products
   const filteredProducts = useMemo(() => {
-    return allProducts.filter((product) => {
+    return marketProducts.filter((product) => {
       // Category filter
       if (selectedCategories.length > 0) {
         const prodCat = normalizeCategory(
@@ -428,7 +435,7 @@ function ShopCatalog() {
       return 0; // featured default
     });
   }, [
-    allProducts,
+    marketProducts,
     selectedCategories,
     selectedPriceRange,
     activePriceChip,
@@ -719,8 +726,7 @@ function ShopCatalog() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             {/* Left Header Copy & Trust Badges */}
             <div className="lg:col-span-7 space-y-4">
-              {/* Breadcrumb */}
-              <div className="flex items-center gap-2 text-xs text-gray-500 font-medium">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 font-medium">
                 <Link href="/" className="hover:text-[#5B132B]">
                   Home
                 </Link>
@@ -748,6 +754,18 @@ function ShopCatalog() {
                 ) : (
                   <span className="text-[#5B132B] font-semibold">Shop All</span>
                 )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMarketOverride(market === "india" ? "international" : "india")
+                  }
+                  className="ml-2 px-2.5 py-0.5 rounded-full bg-white border border-[#EAE0D5] text-[10px] font-bold text-[#5B132B] hover:border-[#5B132B] cursor-pointer"
+                  title="Switch store region catalog"
+                >
+                  {market === "india"
+                    ? "🇮🇳 India Catalog (INR)"
+                    : "🌍 International Catalog (USD)"}
+                </button>
               </div>
 
               <h1 className="font-serif text-3xl sm:text-4xl md:text-5xl font-bold text-[#242124] tracking-tight">

@@ -17,10 +17,12 @@ import {
   ArrowRight,
   Heart,
   User,
-  HelpCircle
+  HelpCircle,
+  Globe,
 } from "lucide-react";
 import { useCart } from "@/lib/context/CartContext";
 import { useWishlist } from "@/lib/context/WishlistContext";
+import { useMarket } from "@/lib/context/MarketContext";
 import { formatPrice } from "@/lib/utils";
 import GiftFinderModal from "@/components/ai/GiftFinderModal";
 
@@ -120,6 +122,7 @@ export default function Header() {
     removeFromCart,
   } = useCart();
   const { wishlistCount } = useWishlist();
+  const { market, setMarketOverride } = useMarket();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isGiftModalOpen, setIsGiftModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -156,7 +159,35 @@ export default function Header() {
             <span className="opacity-80">❤</span>
             <span>Your Ideas. Our Prints. Made with Meaning.</span>
           </div>
-          <div className="flex items-center gap-2 text-[10px] sm:text-[11px] shrink-0">
+          <div className="flex items-center gap-2.5 text-[10px] sm:text-[11px] shrink-0">
+            <div
+              className="inline-flex items-center rounded-full bg-white/15 border border-white/25 p-0.5"
+              title="Switch store region catalog"
+            >
+              <button
+                type="button"
+                onClick={() => setMarketOverride("india")}
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                  market === "india"
+                    ? "bg-white text-[#6D1835]"
+                    : "text-white/85 hover:text-white"
+                }`}
+              >
+                🇮🇳 India
+              </button>
+              <button
+                type="button"
+                onClick={() => setMarketOverride("international")}
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer flex items-center gap-1 ${
+                  market === "international"
+                    ? "bg-white text-[#6D1835]"
+                    : "text-white/85 hover:text-white"
+                }`}
+              >
+                <Globe className="w-2.5 h-2.5" /> Global
+              </button>
+            </div>
+
             <a 
               href="https://wa.me/919654861504" 
               target="_blank" 

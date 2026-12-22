@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/context/CartContext";
+import { useMarket } from "@/lib/context/MarketContext";
 import { formatPrice } from "@/lib/utils";
 import {
   DEFAULT_DELIVERY_RULE,
@@ -27,6 +28,8 @@ import {
 
 export default function CheckoutPage() {
   const router = useRouter();
+  const { market, formatMarketAmount } = useMarket();
+  const isIntlMarket = market === "international";
   const {
     items,
     rawSubtotal,
@@ -152,28 +155,34 @@ export default function CheckoutPage() {
     };
   }, [pincode, addressLine, city, stateName, subtotal, customerCoords]);
 
-  // Hybrid Dropship Fulfillment Guardrails
+  // Hybrid Dropship & International Market Fulfillment Guardrails
   const hasDropshipItems = items.some((i) => i.product.product_type === "dropship");
-  const requiresPrepaid = items.some(
-    (i) => i.product.product_type === "dropship" && i.product.dropship_prepaid_only !== false
-  );
+  const requiresPrepaid =
+    isIntlMarket ||
+    items.some(
+      (i) => i.product.product_type === "dropship" && i.product.dropship_prepaid_only !== false
+    );
   const dropshipEtaWindow =
     items.find((i) => i.product.product_type === "dropship")?.product.dropship_dispatch_days ||
     "3–5 Business Days";
 
-  // Dynamic Delivery Fee from 5 km OSRM Distance Engine + Dual Choice (Bypassed to Standard Dispatch for Dropship)
+  // Dynamic Delivery Fee from 5 km OSRM Distance Engine + Dual Choice (Bypassed for Dropship / International)
+  const intlShippingInr = subtotal >= 5000 || subtotal === 0 ? 0 : 999;
   const fallbackShippingFee =
     subtotal >= deliveryRule.standardCourierFreeAboveInr || subtotal === 0
       ? 0
       : deliveryRule.standardCourierFeeInr;
-  const hasDualStandardOption = !hasDropshipItems && Boolean(deliveryQuote?.standardFallbackOption);
+  const hasDualStandardOption =
+    !isIntlMarket && !hasDropshipItems && Boolean(deliveryQuote?.standardFallbackOption);
   const effectiveDeliveryOption =
-    hasDropshipItems
+    isIntlMarket || hasDropshipItems
       ? "standard"
       : hasDualStandardOption && selectedDeliveryOption === "standard"
       ? "standard"
       : "porter";
-  const shippingFee = hasDropshipItems
+  const shippingFee = isIntlMarket
+    ? intlShippingInr
+    : hasDropshipItems
     ? fallbackShippingFee
     : deliveryQuote
     ? effectiveDeliveryOption === "standard" && deliveryQuote.standardFallbackOption
@@ -518,8 +527,23 @@ export default function CheckoutPage() {
                   />
                 </div>
 
-                {/* Dropship Partner Notice OR Exact 5 km Road-Distance & GPS Check Bar */}
-                {hasDropshipItems ? (
+                {/* International / Dropship Partner Notice OR Exact 5 km Road-Distance & GPS Check Bar */}
+                {isIntlMarket ? (
+                  <div className="rounded-2xl p-4 border border-sky-200 bg-sky-50/70 text-xs space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 font-bold text-sky-950">
+                      <span className="flex items-center gap-1.5">
+                        <Truck className="w-4 h-4 text-sky-700" />
+                        International Express Air Shipping
+                      </span>
+                      <span className="text-emerald-800">
+                        {shippingFee === 0 ? "FREE" : formatMarketAmount(shippingFee)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-sky-800">
+                      Worldwide tracked air delivery (6–10 Business Days). Free global shipping on orders above {formatMarketAmount(5000)}.
+                    </p>
+                  </div>
+                ) : hasDropshipItems ? (
                   <div className="rounded-2xl p-4 border border-indigo-200 bg-indigo-50/70 text-xs space-y-1.5">
                     <div className="flex items-center justify-between gap-2 font-bold text-indigo-950">
                       <span className="flex items-center gap-1.5">

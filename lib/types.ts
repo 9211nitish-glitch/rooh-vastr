@@ -1,4 +1,5 @@
 export type ProductType = "ready_made" | "personalized" | "custom_printing" | "bulk" | "dropship";
+export type MarketScope = "india" | "international" | "both";
 
 export interface Category {
   id: string;
@@ -100,6 +101,10 @@ export interface Product {
   dropship_dispatch_days?: string;
   dropship_prepaid_only?: boolean;
   dropship_provider?: "whatsapp_vendor" | "qikink" | "printrove" | "custom_api";
+
+  // Geo-Market Visibility & Pricing
+  market_scope?: MarketScope;
+  international_price_usd?: number;
 }
 
 export interface CartItem {

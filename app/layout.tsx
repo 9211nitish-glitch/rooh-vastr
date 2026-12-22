@@ -3,6 +3,7 @@ import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/lib/context/CartContext";
 import { WishlistProvider } from "@/lib/context/WishlistContext";
+import { MarketProvider } from "@/lib/context/MarketContext";
 import StoreLayoutShell from "@/components/layout/StoreLayoutShell";
 
 const playfair = Playfair_Display({
@@ -130,11 +131,13 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-full flex flex-col bg-[#FAF7F2] text-[#242124] selection:bg-[#C98F9F]/30 selection:text-[#4F1026] overflow-x-hidden">
-        <CartProvider>
-          <WishlistProvider>
-            <StoreLayoutShell>{children}</StoreLayoutShell>
-          </WishlistProvider>
-        </CartProvider>
+        <MarketProvider>
+          <CartProvider>
+            <WishlistProvider>
+              <StoreLayoutShell>{children}</StoreLayoutShell>
+            </WishlistProvider>
+          </CartProvider>
+        </MarketProvider>
       </body>
     </html>
   );

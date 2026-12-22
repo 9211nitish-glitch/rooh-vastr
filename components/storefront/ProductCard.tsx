@@ -4,7 +4,7 @@ import React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Product } from "@/lib/types";
-import { formatPrice } from "@/lib/utils";
+import { useMarket } from "@/lib/context/MarketContext";
 import { Star, Heart, ShoppingBag } from "lucide-react";
 import { useCart } from "@/lib/context/CartContext";
 import { useWishlist } from "@/lib/context/WishlistContext";
@@ -17,6 +17,7 @@ interface ProductCardProps {
 export default function ProductCard({ product, showAddToCart = true }: ProductCardProps) {
   const { addToCart } = useCart();
   const { isInWishlist, toggleWishlist } = useWishlist();
+  const { formatMarketAmount } = useMarket();
   const isWishlisted = isInWishlist(product.id);
 
   const price = product.selling_price ?? product.sale_price ?? product.regular_price;
@@ -46,12 +47,24 @@ export default function ProductCard({ product, showAddToCart = true }: ProductCa
             className="object-cover group-hover:scale-105 transition-transform duration-500"
           />
 
-          {/* Top-Left Bestseller Badge */}
-          {product.is_bestseller && (
-            <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#5B132B] text-white shadow-xs">
-              Bestseller
-            </span>
-          )}
+          {/* Top-Left Bestseller / Geo-Market Badge */}
+          <div className="absolute top-2.5 left-2.5 flex flex-col gap-1">
+            {product.is_bestseller && (
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#5B132B] text-white shadow-xs w-fit">
+                Bestseller
+              </span>
+            )}
+            {product.market_scope === "india" && (
+              <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-orange-50/95 text-orange-800 border border-orange-200 shadow-xs w-fit">
+                🇮🇳 India Exclusive
+              </span>
+            )}
+            {product.market_scope === "international" && (
+              <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-sky-50/95 text-sky-800 border border-sky-200 shadow-xs w-fit">
+                🌍 Global Exclusive
+              </span>
+            )}
+          </div>
 
           {/* Top-Right Wishlist Heart Button */}
           <button
@@ -89,11 +102,11 @@ export default function ProductCard({ product, showAddToCart = true }: ProductCa
           {/* Price & Discount Row */}
           <div className="flex items-center gap-2 mt-2">
             <span className="font-bold text-sm sm:text-base text-stone-900">
-              {formatPrice(price)}
+              {formatMarketAmount(price, product.international_price_usd)}
             </span>
             {regularPrice > price && (
               <span className="text-xs text-stone-600 line-through">
-                {formatPrice(regularPrice)}
+                {formatMarketAmount(regularPrice)}
               </span>
             )}
             {discountPercent && (

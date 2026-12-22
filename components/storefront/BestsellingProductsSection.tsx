@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Product } from "@/lib/types";
 import { getStoredProducts } from "@/lib/data/store-data";
+import { useMarket } from "@/lib/context/MarketContext";
 import ProductCard from "./ProductCard";
 
 interface BestsellingProductsSectionProps {
@@ -12,6 +13,7 @@ interface BestsellingProductsSectionProps {
 }
 
 export default function BestsellingProductsSection({ products: initialProducts }: BestsellingProductsSectionProps) {
+  const { isProductVisibleInMarket } = useMarket();
   const [productList, setProductList] = useState<Product[]>(initialProducts);
   const [activeTab, setActiveTab] = useState<"bestsellers" | "new" | "sale">("bestsellers");
 
@@ -35,16 +37,19 @@ export default function BestsellingProductsSection({ products: initialProducts }
     };
   }, []);
 
-  // Filter based on active tab
+  // Filter based on active tab & Geo-Market visibility
   const displayedProducts = React.useMemo(() => {
+    const marketFiltered = productList.filter((p) => isProductVisibleInMarket(p));
     if (activeTab === "bestsellers") {
-      return productList.slice(0, 6);
+      return marketFiltered.slice(0, 6);
     } else if (activeTab === "new") {
-      return [...productList].reverse().slice(0, 6);
+      return [...marketFiltered].reverse().slice(0, 6);
     } else {
-      return productList.filter((p) => p.selling_price !== undefined && p.regular_price > p.selling_price).slice(0, 6);
+      return marketFiltered
+        .filter((p) => p.selling_price !== undefined && p.regular_price > p.selling_price)
+        .slice(0, 6);
     }
-  }, [activeTab, productList]);
+  }, [activeTab, productList, isProductVisibleInMarket]);
 
   return (
     <section className="py-12 md:py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
