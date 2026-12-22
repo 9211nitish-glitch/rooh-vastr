@@ -7,6 +7,7 @@ import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import ExitIntentModal from "@/components/storefront/ExitIntentModal";
 import AIChatbotWidget from "@/components/storefront/AIChatbotWidget";
+import VisitorTracker from "@/components/analytics/VisitorTracker";
 
 export default function StoreLayoutShell({
   children,
@@ -23,6 +24,7 @@ export default function StoreLayoutShell({
 
   return (
     <>
+      <VisitorTracker />
       <AnnouncementBar />
       <Header />
       <main className="flex-1">{children}</main>

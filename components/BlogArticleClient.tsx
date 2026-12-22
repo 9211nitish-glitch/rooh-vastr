@@ -21,7 +21,7 @@ interface BlogArticleClientProps {
 
 function renderInlineMarkdown(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  const pattern = /\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*/g;
+  const pattern = /\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let keyIdx = 0;
@@ -59,6 +59,12 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
         <strong key={`bld-${keyIdx++}`} className="font-bold text-[#242124]">
           {match[3]}
         </strong>
+      );
+    } else if (match[4]) {
+      nodes.push(
+        <em key={`itl-${keyIdx++}`} className="italic text-stone-700">
+          {match[4]}
+        </em>
       );
     }
     lastIndex = pattern.lastIndex;

@@ -1,9 +1,15 @@
 import React from "react";
 import { Metadata } from "next";
-import { getServerBlogPosts } from "@/lib/blog/posts-store";
+import { DEFAULT_STOREFRONT_ARTICLES } from "@/lib/data/articles-data";
 import BlogArticleClient from "@/components/BlogArticleClient";
 
-export const dynamic = "force-dynamic";
+export const instant = false;
+
+export async function generateStaticParams() {
+  return DEFAULT_STOREFRONT_ARTICLES.map((article) => ({
+    slug: article.slug,
+  }));
+}
 
 export async function generateMetadata({
   params,
@@ -11,8 +17,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const allPosts = await getServerBlogPosts();
-  const article = allPosts.find((a) => a.slug === slug);
+  const article = DEFAULT_STOREFRONT_ARTICLES.find((a) => a.slug === slug);
   if (!article) return { title: "Journal Story | Rooh Vastr" };
 
   return {
@@ -33,9 +38,10 @@ export default async function BlogPostPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const allPosts = await getServerBlogPosts();
   const article =
-    allPosts.find((a) => a.slug === slug && a.status === "published") || null;
+    DEFAULT_STOREFRONT_ARTICLES.find(
+      (a) => a.slug === slug && a.status === "published"
+    ) || null;
 
   return <BlogArticleClient slug={slug} initialArticle={article} />;
 }

@@ -4,16 +4,12 @@ import React, { useState } from "react";
 import {
   BarChart3,
   TrendingUp,
-  IndianRupee,
-  ShoppingBag,
   CreditCard,
   Users,
   Download,
-  Calendar,
   ArrowUpRight,
-  ShieldCheck,
-  Package,
 } from "lucide-react";
+import LiveVisitorAnalyticsPanel from "@/components/admin/LiveVisitorAnalyticsPanel";
 
 const MONTHLY_DATA = [
   { month: "May", revenue: 84500, orders: 86 },
@@ -92,6 +88,9 @@ export default function AnalyticsAdminPage() {
           </button>
         </div>
       </div>
+
+      {/* Live Visitor Analytics & Time-Spent Tracking (Supabase) */}
+      <LiveVisitorAnalyticsPanel />
 
       {/* Metric Highline Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

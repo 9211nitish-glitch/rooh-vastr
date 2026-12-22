@@ -3,8 +3,6 @@ import { isAuthorizedAdmin } from "@/lib/auth/admin-auth";
 import { getServerBlogPosts, saveServerBlogPosts } from "@/lib/blog/posts-store";
 import type { GeneratedBlogDraft } from "@/app/api/ai/generate-blog/route";
 
-export const dynamic = "force-dynamic";
-
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
