@@ -26,8 +26,13 @@ import {
   Globe,
   RefreshCw,
   Bot,
+  Shirt,
 } from "lucide-react";
 import ImageUploadField from "@/components/admin/ImageUploadField";
+import TShirtMockupStudio, {
+  MOCKUP_HANDOFF_KEY,
+  MockupStudioOutput,
+} from "@/components/admin/TShirtMockupStudio";
 
 interface PresetTemplate {
   name: string;
@@ -139,11 +144,42 @@ export default function AdminProductsPage() {
   const [showSeoGeoPanel, setShowSeoGeoPanel] = useState(true);
 
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [showMockupStudioModal, setShowMockupStudioModal] = useState(false);
 
   // Initialize and synchronize with localStorage
   useEffect(() => {
     const syncTimer = setTimeout(() => {
       setProducts(getStoredProducts());
+      try {
+        const pendingRaw = sessionStorage.getItem(MOCKUP_HANDOFF_KEY);
+        if (pendingRaw) {
+          sessionStorage.removeItem(MOCKUP_HANDOFF_KEY);
+          const pending = JSON.parse(pendingRaw) as MockupStudioOutput;
+          if (pending.frontUrl || pending.backUrl) {
+            setEditingProductId(null);
+            setNewName("");
+            setNewPrice("799");
+            setNewCategory(SEED_CATEGORIES[0]?.name || "T-Shirts");
+            setNewType("custom_printing");
+            setNewMaterial("100% Bio-Washed Combed Cotton (240 GSM)");
+            setNewImage(pending.frontUrl || pending.backUrl || "");
+            setExtraImages(
+              pending.frontUrl && pending.backUrl ? [pending.backUrl] : []
+            );
+            setNewDescription(
+              "Custom front & back printed apparel crafted from high-resolution Rooh Vastr Mockup Studio artwork."
+            );
+            setNewStock("50");
+            setMarketScope("both");
+            setIntlPriceUsd("");
+            setIsModalOpen(true);
+            setToastMessage("Front & Back Mockup Studio images loaded into new product!");
+            setTimeout(() => setToastMessage(null), 3500);
+          }
+        }
+      } catch {
+        // Ignore invalid handoff payload
+      }
     }, 0);
 
     const handleSync = () => {
@@ -596,6 +632,17 @@ export default function AdminProductsPage() {
             title="Restore catalog to the 20 fresh distinct designs"
           >
             <RotateCcw className="w-3.5 h-3.5 text-stone-500" /> Reset to 20 Fresh Designs
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              openAddModal();
+              setShowMockupStudioModal(true);
+            }}
+            className="px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-[#6D1835] border border-[#6D1835]/25 text-xs font-bold rounded-2xl transition-all flex items-center gap-1.5 cursor-pointer"
+          >
+            <Shirt className="w-4 h-4" /> Mockup Studio
           </button>
 
           <button
@@ -1166,6 +1213,30 @@ export default function AdminProductsPage() {
                 </div>
               </div>
 
+              {/* Mockup Studio Quick Launcher */}
+              <div className="rounded-2xl border border-[#6D1835]/25 bg-gradient-to-r from-[#6D1835]/5 to-amber-50/70 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#6D1835] text-white flex items-center justify-center shrink-0">
+                    <Shirt className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-[#242124]">
+                      T-Shirt Mockup &amp; Auto-Design Studio
+                    </div>
+                    <p className="text-[11px] text-stone-600">
+                      Blank mockup par design upload karein — Front chest &amp; Back print automatic set hote hain, drag/resize karke seedhe product mein lagayein.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMockupStudioModal(true)}
+                  className="px-3.5 py-2 rounded-xl bg-[#6D1835] hover:bg-[#521026] text-white text-[11px] font-bold shadow-xs cursor-pointer"
+                >
+                  Open Mockup Studio
+                </button>
+              </div>
+
               <ImageUploadField
                 label="Primary Product Image (Front View)"
                 value={newImage}
@@ -1236,58 +1307,7 @@ export default function AdminProductsPage() {
                   </div>
                 )}
 
-                {/* Geo-Market Visibility (National India vs International Global) */}
-              <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-bold text-sky-950 flex items-center gap-1.5">
-                      <Globe className="w-4 h-4 text-sky-700" />
-                      <span>Geo-Market Visibility (National India vs International)</span>
-                    </div>
-                    <p className="text-[11px] text-sky-800/80 mt-0.5">
-                      Chunein ki yeh product sirf Indian visitors (`🇮🇳`) ko dikhe, sirf International visitors (`🌍`) ko dikhe, ya dono ko.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                      Target Market Scope *
-                    </label>
-                    <select
-                      value={marketScope}
-                      onChange={(e) => setMarketScope(e.target.value as MarketScope)}
-                      className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl text-xs font-semibold"
-                    >
-                      <option value="both">🌐 Both India &amp; International Visitors</option>
-                      <option value="india">🇮🇳 India Only (National Store — e.g. DeoDap)</option>
-                      <option value="international">🌍 International Only (Global Store — USD)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                      International Price (USD $) — Optional
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      disabled={marketScope === "india"}
-                      placeholder={
-                        Number(newPrice) > 0
-                          ? `Auto ~$${Math.max(1, Math.round(Number(newPrice) / 84))} USD`
-                          : "Auto converted from INR"
-                      }
-                      value={intlPriceUsd}
-                      onChange={(e) => setIntlPriceUsd(e.target.value)}
-                      className="w-full px-3 py-2 bg-white disabled:bg-stone-100 border border-stone-300 rounded-xl text-xs font-bold text-sky-900"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <ImageUploadField
+                <ImageUploadField
                   label="Add Another Angle Photo (Upload or Paste URL)"
                   value={pendingAngleUrl}
                   onChange={(url) => {
@@ -1521,6 +1541,29 @@ export default function AdminProductsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Embedded Mockup Studio Overlay Modal */}
+      {showMockupStudioModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-[60] flex items-center justify-center p-3 sm:p-6">
+          <div className="w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-3xl shadow-2xl">
+            <TShirtMockupStudio
+              mode="modal"
+              onClose={() => setShowMockupStudioModal(false)}
+              onApplyToProduct={({ frontUrl, backUrl }) => {
+                if (frontUrl) {
+                  setNewImage(frontUrl);
+                }
+                if (backUrl) {
+                  setExtraImages((prev) =>
+                    prev.includes(backUrl) ? prev : [...prev, backUrl]
+                  );
+                }
+                setShowMockupStudioModal(false);
+                showToast("Front & Back Mockup images product gallery mein set ho gayi!");
+              }}
+            />
           </div>
         </div>
       )}

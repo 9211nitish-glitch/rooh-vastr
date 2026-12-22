@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -8,37 +8,30 @@ import {
   Package,
   Layers,
   Sparkles,
-  SlidersHorizontal,
   FileText,
-  ShoppingBag,
   ExternalLink,
   ShoppingCart,
   Users,
   MessageSquare,
   Image as ImageIcon,
-  Tag,
   Star,
+  Shirt,
   Search,
-  Globe,
   BarChart3,
   Settings,
-  Shield,
   Menu,
   X,
-  Boxes,
   Bell,
   Crown,
   ChevronDown,
   Megaphone,
-  History,
   AlignLeft,
-  Bot,
 } from "lucide-react";
 
 interface NavItem {
   href: string;
   label: string;
-  icon: any;
+  icon: React.ComponentType<{ className?: string }>;
   hasSubmenu?: boolean;
 }
 
@@ -55,6 +48,7 @@ export default function AdminLayout({
     { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
     { href: "/admin/orders", label: "Orders", icon: ShoppingCart, hasSubmenu: true },
     { href: "/admin/products", label: "Products", icon: Package, hasSubmenu: true },
+    { href: "/admin/mockup-studio", label: "Mockup Studio", icon: Shirt },
     { href: "/admin/categories", label: "Categories", icon: Layers },
     { href: "/admin/custom-orders", label: "Custom Printing", icon: Sparkles },
     { href: "/admin/customers", label: "Customers", icon: Users },
