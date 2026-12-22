@@ -261,6 +261,7 @@ export default function DeliveryPartnerAppPage() {
       }
       setPartner(found);
       localStorage.setItem(PARTNER_SESSION_KEY, JSON.stringify(found));
+      window.dispatchEvent(new Event("rooh-auth-changed"));
       await fetchAssignedOrders(found);
       showToast(`Welcome back, ${found.name}!`);
     } catch {
@@ -534,13 +535,18 @@ export default function DeliveryPartnerAppPage() {
     showToast(`Order ${order.orderId}: ${labelNote}`);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (watchIdRef.current !== null && typeof navigator !== "undefined") {
       navigator.geolocation.clearWatch(watchIdRef.current);
     }
     setIsGpsLive(false);
     setPartner(null);
     localStorage.removeItem(PARTNER_SESSION_KEY);
+    localStorage.removeItem(GMAIL_SESSION_KEY);
+    if (supabase) {
+      await supabase.auth.signOut().catch(() => {});
+    }
+    window.dispatchEvent(new Event("rooh-auth-changed"));
   };
 
   if (!partner) {

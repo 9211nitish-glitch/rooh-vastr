@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase/client";
 import {
   LayoutDashboard,
   Package,
@@ -27,6 +28,7 @@ import {
   Megaphone,
   AlignLeft,
   Bike,
+  LogOut,
 } from "lucide-react";
 
 interface NavItem {
@@ -42,8 +44,26 @@ export default function AdminLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const handleAdminLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await fetch("/api/admin/auth", { method: "DELETE" });
+      localStorage.removeItem("rooh_gmail_user_v1");
+      if (supabase) {
+        await supabase.auth.signOut().catch(() => {});
+      }
+      window.dispatchEvent(new Event("rooh-auth-changed"));
+    } finally {
+      setIsLoggingOut(false);
+      router.push("/admin/login");
+      router.refresh();
+    }
+  };
 
   const NAV_ITEMS: NavItem[] = [
     { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
@@ -194,20 +214,31 @@ export default function AdminLayout({
             })}
           </div>
 
-          {/* Bottom Badge: Rooh Vastr Admin Manage Your Store */}
-          <div className="p-3.5 shrink-0">
-            <div className="bg-[#420E1C]/90 rounded-2xl p-3 border border-rose-900/30 flex items-center gap-3 relative overflow-hidden">
-              <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0 border border-amber-500/30">
-                <Crown className="w-4 h-4 text-amber-300" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-white tracking-wide truncate">
-                  Rooh Vastr Admin
+          {/* Bottom Badge & Logout */}
+          <div className="p-3.5 shrink-0 space-y-2">
+            <div className="bg-[#420E1C]/90 rounded-2xl p-3 border border-rose-900/30 flex items-center justify-between gap-2 relative overflow-hidden">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0 border border-amber-500/30">
+                  <Crown className="w-4 h-4 text-amber-300" />
                 </div>
-                <div className="text-[10px] text-rose-200/70 truncate">
-                  Manage Your Store
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white tracking-wide truncate">
+                    Rooh Vastr Admin
+                  </div>
+                  <div className="text-[10px] text-rose-200/70 truncate">
+                    Manage Your Store
+                  </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={handleAdminLogout}
+                disabled={isLoggingOut}
+                title="Logout Admin"
+                className="p-2 rounded-lg bg-rose-950/80 hover:bg-rose-800 text-rose-200 hover:text-white transition-colors shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
             </div>
           </div>
         </div>
@@ -267,8 +298,8 @@ export default function AdminLayout({
               </span>
             </div>
 
-            {/* Admin Avatar & Role */}
-            <div className="flex items-center gap-2.5 pl-2 border-l border-stone-200">
+            {/* Admin Avatar, Role & Logout */}
+            <div className="flex items-center gap-3 pl-2 border-l border-stone-200">
               <div className="w-8 h-8 rounded-full bg-[#541223] text-white flex items-center justify-center font-bold text-xs tracking-wider shadow-xs">
                 RV
               </div>
@@ -276,6 +307,15 @@ export default function AdminLayout({
                 <div className="text-xs font-bold text-stone-900 leading-tight">Admin</div>
                 <div className="text-[10px] text-stone-400 font-medium leading-tight">Super Admin</div>
               </div>
+              <button
+                type="button"
+                onClick={handleAdminLogout}
+                disabled={isLoggingOut}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{isLoggingOut ? "Signing out..." : "Logout"}</span>
+              </button>
             </div>
           </div>
         </header>

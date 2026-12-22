@@ -11,7 +11,10 @@ import {
   CheckCircle2, 
   Sparkles, 
   MessageCircle, 
-  ShoppingBag
+  ShoppingBag,
+  LogIn,
+  LogOut,
+  Bike,
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { useWishlist } from '@/lib/context/WishlistContext';
@@ -53,6 +56,15 @@ export default function AccountPage() {
     name?: string;
     avatar?: string;
   } | null>(null);
+  const [patronUser, setPatronUser] = useState<{
+    name: string;
+    email: string;
+    phone?: string;
+  } | null>(null);
+  const [showLoginModal, setShowLoginModal] = useState(false);
+  const [loginNameInput, setLoginNameInput] = useState('');
+  const [loginEmailInput, setLoginEmailInput] = useState('');
+  const [loginPhoneInput, setLoginPhoneInput] = useState('');
   const [oauthNotice, setOauthNotice] = useState<string | null>(null);
   const [isConnectingGmail, setIsConnectingGmail] = useState(false);
 
@@ -74,6 +86,17 @@ export default function AccountPage() {
         if (savedGmail) {
           const parsedUser = JSON.parse(savedGmail);
           if (parsedUser?.email) setGmailUser(parsedUser);
+          else setGmailUser(null);
+        } else {
+          setGmailUser(null);
+        }
+        const savedPatron = localStorage.getItem('rooh_patron_user_v1');
+        if (savedPatron) {
+          const p = JSON.parse(savedPatron);
+          if (p?.email || p?.name) setPatronUser(p);
+          else setPatronUser(null);
+        } else {
+          setPatronUser(null);
         }
       } catch {
         setOrders([]);
@@ -81,16 +104,19 @@ export default function AccountPage() {
     };
     const t = setTimeout(loadOrders, 0);
     window.addEventListener('storage', loadOrders);
+    window.addEventListener('rooh-auth-changed', loadOrders);
     return () => {
       clearTimeout(t);
       window.removeEventListener('storage', loadOrders);
+      window.removeEventListener('rooh-auth-changed', loadOrders);
     };
   }, []);
 
   const handleGmailSignIn = async () => {
     setOauthNotice(null);
     if (!isSupabaseReady || !supabase) {
-      setOauthNotice('Google OAuth requires NEXT_PUBLIC_SUPABASE_URL to be configured.');
+      setOauthNotice('Google OAuth requires NEXT_PUBLIC_SUPABASE_URL — use Email Sign In below.');
+      setShowLoginModal(true);
       return;
     }
     setIsConnectingGmail(true);
@@ -99,32 +125,59 @@ export default function AccountPage() {
         provider: 'google',
         options: {
           redirectTo: `${window.location.origin}/auth/callback?next=/account`,
+          queryParams: { prompt: 'select_account' },
         },
       });
       if (error) {
-        setOauthNotice(error.message || 'Enable Google provider in Supabase Auth dashboard.');
+        setOauthNotice(error.message || 'Enable Google provider in Supabase Auth dashboard or sign in with Email below.');
+        setShowLoginModal(true);
       }
     } catch {
-      setOauthNotice('Could not start Gmail sign-in. Try again.');
+      setOauthNotice('Could not start Gmail sign-in — use Email Sign In below.');
+      setShowLoginModal(true);
     } finally {
       setIsConnectingGmail(false);
     }
   };
 
-  const handleSignOutGmail = async () => {
+  const handlePatronEmailSignIn = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginEmailInput.trim() && !loginPhoneInput.trim()) return;
+    const profile = {
+      name: loginNameInput.trim() || loginEmailInput.split('@')[0] || 'Rooh Patron',
+      email: loginEmailInput.trim() || 'patron@roohvastr.in',
+      phone: loginPhoneInput.trim() || '+91 96548 61504',
+    };
+    localStorage.setItem('rooh_patron_user_v1', JSON.stringify(profile));
+    setPatronUser(profile);
+    setShowLoginModal(false);
+    setOauthNotice(null);
+    window.dispatchEvent(new Event('rooh-auth-changed'));
+  };
+
+  const handleSignOutAll = async () => {
     localStorage.removeItem('rooh_gmail_user_v1');
+    localStorage.removeItem('rooh_patron_user_v1');
     setGmailUser(null);
+    setPatronUser(null);
     if (supabase) {
       await supabase.auth.signOut().catch(() => {});
     }
+    window.dispatchEvent(new Event('rooh-auth-changed'));
   };
+
+  const activeSession = gmailUser || patronUser;
 
   // Account profile summary
   const user = {
-    name: gmailUser?.name || 'Rooh Vastr Patron',
-    email: gmailUser?.email || 'care@roohvastr.in',
-    phone: '+91 96548 61504',
-    memberTier: gmailUser ? 'Verified Gmail Patron' : 'Rooh Heritage Patron',
+    name: activeSession?.name || 'Guest Patron (Not Logged In)',
+    email: activeSession?.email || 'Sign in with Gmail or Email to sync',
+    phone: patronUser?.phone || '+91 96548 61504',
+    memberTier: gmailUser
+      ? 'Verified Gmail Patron'
+      : patronUser
+      ? 'Signed-In Patron'
+      : 'Guest Session',
     memberSince: '2026',
   };
 
@@ -165,23 +218,33 @@ export default function AccountPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 self-stretch md:self-auto">
-            {!gmailUser ? (
-              <button
-                type="button"
-                onClick={handleGmailSignIn}
-                disabled={isConnectingGmail}
-                className="flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-stone-300 bg-white text-xs font-semibold text-[#242124] hover:border-[#6D1835] hover:text-[#6D1835] transition-all cursor-pointer"
-              >
-                <span className="font-bold text-rose-600">G</span>
-                {isConnectingGmail ? 'Connecting Gmail...' : 'Sign in with Gmail'}
-              </button>
+            {!activeSession ? (
+              <>
+                <Link
+                  href="/login?redirect=/account"
+                  className="flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-stone-300 bg-white text-xs font-semibold text-[#242124] hover:border-[#6D1835] hover:text-[#6D1835] transition-all"
+                >
+                  <LogIn className="w-3.5 h-3.5 text-[#6D1835]" />
+                  Login / Sign Up
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleGmailSignIn}
+                  disabled={isConnectingGmail}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-[#6D1835]/30 bg-[#6D1835]/5 text-xs font-semibold text-[#6D1835] hover:bg-[#6D1835] hover:text-white transition-all cursor-pointer"
+                >
+                  <span className="font-bold">G</span>
+                  {isConnectingGmail ? 'Connecting...' : 'Gmail 1-Click'}
+                </button>
+              </>
             ) : (
               <button
                 type="button"
-                onClick={handleSignOutGmail}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-full border border-emerald-200 bg-emerald-50 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-all cursor-pointer"
+                onClick={handleSignOutAll}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-rose-200 bg-rose-50 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-all cursor-pointer"
               >
-                Gmail Connected · Sign Out
+                <LogOut className="w-3.5 h-3.5" />
+                Log Out ({activeSession.name || activeSession.email})
               </button>
             )}
             <Link
@@ -200,6 +263,61 @@ export default function AccountPage() {
             </Link>
           </div>
         </div>
+
+        {showLoginModal && !activeSession && (
+          <form
+            onSubmit={handlePatronEmailSignIn}
+            className="mb-8 bg-white rounded-3xl border border-stone-200 p-6 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
+          >
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-stone-600 mb-1">Full Name</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Nitish Kumar"
+                value={loginNameInput}
+                onChange={(e) => setLoginNameInput(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs bg-[#FAF7F2]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-stone-600 mb-1">Gmail / Email</label>
+              <input
+                type="email"
+                required
+                placeholder="you@gmail.com"
+                value={loginEmailInput}
+                onChange={(e) => setLoginEmailInput(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs bg-[#FAF7F2]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-stone-600 mb-1">Mobile (Optional)</label>
+              <input
+                type="tel"
+                placeholder="98XXXXXXXX"
+                value={loginPhoneInput}
+                onChange={(e) => setLoginPhoneInput(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs bg-[#FAF7F2]"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-[#6D1835] hover:bg-[#521327] text-white text-xs font-bold cursor-pointer"
+              >
+                Sign In Now
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowLoginModal(false)}
+                className="py-2.5 px-3 rounded-xl border border-stone-300 text-xs text-stone-600 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
 
         {oauthNotice && (
           <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
@@ -550,19 +668,42 @@ export default function AccountPage() {
                   </div>
                 </div>
 
-                <div className="pt-4 border-t border-stone-100 flex items-center justify-between">
+                <div className="pt-4 border-t border-stone-100 flex flex-wrap items-center justify-between gap-3">
                   <button
                     onClick={() => alert('Preferences saved!')}
                     className="py-3 px-6 rounded-full bg-[#6D1835] text-white text-xs font-bold uppercase tracking-wider hover:bg-[#56132a] transition-all shadow-xs cursor-pointer"
                   >
                     Save Changes
                   </button>
-                  <Link
-                    href="/admin"
-                    className="text-xs font-semibold text-stone-500 hover:text-[#6D1835] uppercase tracking-wider"
-                  >
-                    Switch to Admin Studio &rarr;
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <Link
+                      href="/reset-password"
+                      className="text-xs font-semibold text-[#6D1835] hover:underline"
+                    >
+                      Reset Password (Gmail Only)
+                    </Link>
+                    <Link
+                      href="/delivery"
+                      className="text-xs font-semibold text-emerald-700 hover:underline flex items-center gap-1"
+                    >
+                      <Bike className="w-3.5 h-3.5" /> Delivery Partner Portal
+                    </Link>
+                    <Link
+                      href="/admin"
+                      className="text-xs font-semibold text-stone-500 hover:text-[#6D1835] uppercase tracking-wider"
+                    >
+                      Admin Studio &rarr;
+                    </Link>
+                    {activeSession && (
+                      <button
+                        type="button"
+                        onClick={handleSignOutAll}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" /> Log Out
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             )}

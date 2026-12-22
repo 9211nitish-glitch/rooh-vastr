@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/context/CartContext";
 import { useMarket } from "@/lib/context/MarketContext";
 import { formatPrice } from "@/lib/utils";
+import { supabase } from "@/lib/supabase/client";
 import {
   DEFAULT_DELIVERY_RULE,
   DeliveryRuleConfig,
@@ -24,7 +25,30 @@ import {
   ShoppingBag,
   MapPin,
   Navigation,
+  LogIn,
+  CheckCircle2,
 } from "lucide-react";
+
+const CHECKOUT_DRAFT_KEY = "rooh_checkout_draft_v1";
+
+function readActiveCustomerSession(): { name: string; email: string } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const gmailRaw = localStorage.getItem("rooh_gmail_user_v1");
+    if (gmailRaw) {
+      const g = JSON.parse(gmailRaw);
+      if (g?.email) return { name: g.name || g.email, email: g.email };
+    }
+    const patronRaw = localStorage.getItem("rooh_patron_user_v1");
+    if (patronRaw) {
+      const p = JSON.parse(patronRaw);
+      if (p?.email) return { name: p.name || p.email, email: p.email };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -59,10 +83,53 @@ export default function CheckoutPage() {
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
   const [selectedDeliveryOption, setSelectedDeliveryOption] = useState<"porter" | "standard">("porter");
+  const [loggedCustomer, setLoggedCustomer] = useState<{ name: string; email: string } | null>(null);
 
   useEffect(() => {
+    const syncRuleAndAuth = async () => {
+      setDeliveryRule(getDeliveryRuleConfig());
+      try {
+        const draftRaw = localStorage.getItem(CHECKOUT_DRAFT_KEY);
+        if (draftRaw) {
+          const draft = JSON.parse(draftRaw);
+          if (draft.email) setEmail(draft.email);
+          if (draft.phone) setPhone(draft.phone);
+          if (draft.fullName) setFullName(draft.fullName);
+          if (draft.addressLine) setAddressLine(draft.addressLine);
+          if (draft.apartment) setApartment(draft.apartment);
+          if (draft.city) setCity(draft.city);
+          if (draft.stateName) setStateName(draft.stateName);
+          if (draft.pincode) setPincode(draft.pincode);
+          if (draft.orderNotes) setOrderNotes(draft.orderNotes);
+        }
+      } catch {
+        // ignore draft restore errors
+      }
+
+      let active = readActiveCustomerSession();
+      if (!active && supabase) {
+        const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+        const u = data?.session?.user;
+        const userEmail = u?.email;
+        if (u && userEmail) {
+          active = {
+            name: (u.user_metadata?.full_name as string) || userEmail.split("@")[0],
+            email: userEmail.toLowerCase(),
+          };
+          localStorage.setItem(
+            "rooh_gmail_user_v1",
+            JSON.stringify({ ...active, provider: u.app_metadata?.provider || "google" })
+          );
+        }
+      }
+      setLoggedCustomer(active);
+      if (active) {
+        setEmail((prev) => prev || active!.email);
+        setFullName((prev) => prev || active!.name);
+      }
+    };
     const syncRule = () => setDeliveryRule(getDeliveryRuleConfig());
-    const t = setTimeout(syncRule, 0);
+    const t = setTimeout(() => void syncRuleAndAuth(), 0);
     fetch("/api/shipping/rules")
       .then((r) => r.json())
       .then((d) => {
@@ -192,6 +259,28 @@ export default function CheckoutPage() {
   const grandTotal = subtotal + shippingFee;
   const activePaymentMethod = requiresPrepaid ? "phonepe" : paymentMethod;
 
+  const persistDraftAndRedirectLogin = () => {
+    try {
+      localStorage.setItem(
+        CHECKOUT_DRAFT_KEY,
+        JSON.stringify({
+          email,
+          phone,
+          fullName,
+          addressLine,
+          apartment,
+          city,
+          stateName,
+          pincode,
+          orderNotes,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+    router.push("/login?redirect=/checkout");
+  };
+
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName || !phone || !addressLine || !city || !pincode) {
@@ -199,8 +288,26 @@ export default function CheckoutPage() {
       return;
     }
 
+    // Verify customer is logged in before finalizing order; redirect to dedicated /login if not
+    let verifiedUser = loggedCustomer || readActiveCustomerSession();
+    if (!verifiedUser && supabase) {
+      const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+      if (data?.session?.user?.email) {
+        verifiedUser = {
+          name: (data.session.user.user_metadata?.full_name as string) || data.session.user.email,
+          email: data.session.user.email.toLowerCase(),
+        };
+      }
+    }
+    if (!verifiedUser) {
+      setPaymentError("Sign in required before placing order — redirecting to Login page...");
+      persistDraftAndRedirectLogin();
+      return;
+    }
+
     setIsProcessing(true);
     setPaymentError(null);
+    localStorage.removeItem(CHECKOUT_DRAFT_KEY);
 
     const generatedOrderId = generateRoohOrderId();
 
@@ -370,6 +477,48 @@ export default function CheckoutPage() {
         <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left: Checkout Fields (7 cols) */}
           <div className="lg:col-span-7 space-y-6">
+            {/* Account Sign-In Status Gate */}
+            <div
+              className={`rounded-2xl p-4 border flex flex-wrap items-center justify-between gap-3 ${
+                loggedCustomer
+                  ? "bg-emerald-50/70 border-emerald-200"
+                  : "bg-amber-50/80 border-amber-200"
+              }`}
+            >
+              {loggedCustomer ? (
+                <div className="flex items-center gap-2.5 text-xs text-emerald-900">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>
+                    Signed in as <strong>{loggedCustomer.name}</strong> ({loggedCustomer.email})
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2.5 text-xs text-amber-950">
+                  <LogIn className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>
+                    <strong>Login Required at Order Placement:</strong> Sign in with Gmail or ID &amp; Password to confirm your order.
+                  </span>
+                </div>
+              )}
+
+              {!loggedCustomer ? (
+                <button
+                  type="button"
+                  onClick={persistDraftAndRedirectLogin}
+                  className="px-4 py-2 rounded-xl bg-[#6D1835] hover:bg-[#521327] text-white text-xs font-bold cursor-pointer shrink-0"
+                >
+                  Login with Gmail / ID
+                </button>
+              ) : (
+                <Link
+                  href="/account"
+                  className="text-xs font-bold text-emerald-800 hover:underline"
+                >
+                  Switch / Logout
+                </Link>
+              )}
+            </div>
+
             {/* 1. Contact Information */}
             <div className="bg-white rounded-3xl p-6 sm:p-8 border border-stone-200/80 shadow-xs space-y-4">
               <h2 className="font-serif text-xl font-bold text-[#242124] flex items-center gap-2">

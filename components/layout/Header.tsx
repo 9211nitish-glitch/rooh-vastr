@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import Image from "next/image";
@@ -19,11 +19,17 @@ import {
   User,
   HelpCircle,
   Globe,
+  LogIn,
+  LogOut,
+  ChevronDown,
+  Bike,
+  ShieldCheck,
 } from "lucide-react";
 import { useCart } from "@/lib/context/CartContext";
 import { useWishlist } from "@/lib/context/WishlistContext";
 import { useMarket } from "@/lib/context/MarketContext";
 import { formatPrice } from "@/lib/utils";
+import { supabase } from "@/lib/supabase/client";
 import GiftFinderModal from "@/components/ai/GiftFinderModal";
 
 type NavItem = { name: string; href: string };
@@ -107,6 +113,7 @@ function MobileCategoryNav({
 
 export default function Header() {
   const router = useRouter();
+  const pathname = usePathname();
   const {
     items,
     itemCount,
@@ -126,6 +133,85 @@ export default function Header() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isGiftModalOpen, setIsGiftModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [isAuthMenuOpen, setIsAuthMenuOpen] = useState(false);
+  const [loggedUser, setLoggedUser] = useState<{
+    name: string;
+    email?: string;
+    role: "customer" | "partner";
+  } | null>(null);
+
+  useEffect(() => {
+    const syncAuth = () => {
+      try {
+        const gmailRaw = localStorage.getItem("rooh_gmail_user_v1");
+        if (gmailRaw) {
+          const g = JSON.parse(gmailRaw);
+          if (g?.email) {
+            setLoggedUser({
+              name: g.name || g.email.split("@")[0],
+              email: g.email,
+              role: "customer",
+            });
+            return;
+          }
+        }
+        const patronRaw = localStorage.getItem("rooh_patron_user_v1");
+        if (patronRaw) {
+          const p = JSON.parse(patronRaw);
+          if (p?.email || p?.name) {
+            setLoggedUser({
+              name: p.name || p.email,
+              email: p.email,
+              role: "customer",
+            });
+            return;
+          }
+        }
+        const partnerRaw = localStorage.getItem("rooh_delivery_partner_session_v1");
+        if (partnerRaw) {
+          const dp = JSON.parse(partnerRaw);
+          if (dp?.name) {
+            setLoggedUser({
+              name: dp.name,
+              email: dp.email || dp.phone,
+              role: "partner",
+            });
+            return;
+          }
+        }
+        setLoggedUser(null);
+      } catch {
+        setLoggedUser(null);
+      }
+    };
+
+    const t = setTimeout(syncAuth, 0);
+    window.addEventListener("storage", syncAuth);
+    window.addEventListener("rooh-auth-changed", syncAuth);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("storage", syncAuth);
+      window.removeEventListener("rooh-auth-changed", syncAuth);
+    };
+  }, [pathname]);
+
+  const handleGlobalLogout = async () => {
+    try {
+      localStorage.removeItem("rooh_gmail_user_v1");
+      localStorage.removeItem("rooh_patron_user_v1");
+      localStorage.removeItem("rooh_delivery_partner_session_v1");
+      if (supabase) {
+        await supabase.auth.signOut().catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+    setLoggedUser(null);
+    setIsAuthMenuOpen(false);
+    setIsMobileMenuOpen(false);
+    window.dispatchEvent(new Event("rooh-auth-changed"));
+    router.refresh();
+  };
 
   const categoriesNav = [
     { name: "Shop All", href: "/shop" },
@@ -289,15 +375,83 @@ export default function Header() {
                 <span className="text-xs font-medium hidden sm:inline">Wishlist</span>
               </Link>
 
-              {/* Account */}
-              <Link
-                href="/account"
-                className="flex items-center gap-1 text-stone-700 hover:text-[#6D1835] transition-colors p-1"
-                title="Account"
-              >
-                <User className="w-5 h-5 text-stone-700" />
-                <span className="text-xs font-medium hidden sm:inline">Account</span>
-              </Link>
+              {/* Account & Login / Logout */}
+              <div className="relative">
+                {loggedUser ? (
+                  <div className="flex items-center gap-1">
+                    <Link
+                      href={loggedUser.role === "partner" ? "/delivery" : "/account"}
+                      className="flex items-center gap-1.5 text-stone-700 hover:text-[#6D1835] transition-colors px-2 py-1 rounded-full bg-emerald-50 border border-emerald-200"
+                      title={loggedUser.email || loggedUser.name}
+                    >
+                      <User className="w-4 h-4 text-emerald-700" />
+                      <span className="text-[11px] font-bold text-emerald-900 hidden sm:inline max-w-[90px] truncate">
+                        {loggedUser.name}
+                      </span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={handleGlobalLogout}
+                      className="flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold text-rose-700 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer"
+                      title="Log Out"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span className="hidden md:inline">Logout</span>
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsAuthMenuOpen((prev) => !prev)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-stone-300 bg-white hover:border-[#6D1835] text-stone-800 hover:text-[#6D1835] transition-colors cursor-pointer"
+                      title="Login or Account"
+                    >
+                      <LogIn className="w-4 h-4 text-[#6D1835]" />
+                      <span className="text-xs font-semibold hidden sm:inline">Login</span>
+                      <ChevronDown className="w-3 h-3 hidden sm:inline text-stone-400" />
+                    </button>
+
+                    {isAuthMenuOpen && (
+                      <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white border border-stone-200 shadow-xl py-2 z-50 text-xs">
+                        <Link
+                          href="/login"
+                          onClick={() => setIsAuthMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-semibold"
+                        >
+                          <LogIn className="w-4 h-4 text-[#6D1835]" />
+                          <span>Customer Login / Sign Up</span>
+                        </Link>
+                        <Link
+                          href="/account"
+                          onClick={() => setIsAuthMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2.5 text-stone-700 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-medium"
+                        >
+                          <User className="w-4 h-4 text-stone-500" />
+                          <span>My Account &amp; Orders</span>
+                        </Link>
+                        <Link
+                          href="/delivery"
+                          onClick={() => setIsAuthMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-emerald-50 hover:text-emerald-800 font-semibold"
+                        >
+                          <Bike className="w-4 h-4 text-emerald-700" />
+                          <span>Delivery Partner App</span>
+                        </Link>
+                        <div className="my-1 border-t border-stone-100" />
+                        <Link
+                          href="/admin/login"
+                          onClick={() => setIsAuthMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2.5 text-stone-600 hover:bg-stone-50 hover:text-[#6D1835] font-semibold"
+                        >
+                          <ShieldCheck className="w-4 h-4 text-stone-500" />
+                          <span>Admin Console Login</span>
+                        </Link>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
 
               {/* Shopping Bag */}
               <button
@@ -384,7 +538,7 @@ export default function Header() {
                 onSelect={() => setIsMobileMenuOpen(false)}
               />
             </Suspense>
-            <div className="pt-2">
+            <div className="pt-2 space-y-2">
               <button
                 type="button"
                 onClick={() => {
@@ -396,6 +550,50 @@ export default function Header() {
                 <Sparkles className="w-4 h-4 text-amber-300" />
                 <span>Launch AI Gift Finder</span>
               </button>
+
+              {loggedUser ? (
+                <div className="rounded-xl border border-emerald-200 bg-white p-3 flex items-center justify-between gap-2">
+                  <Link
+                    href={loggedUser.role === "partner" ? "/delivery" : "/account"}
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="min-w-0"
+                  >
+                    <p className="text-xs font-bold text-[#242124] truncate">{loggedUser.name}</p>
+                    <p className="text-[10px] text-stone-500 truncate">{loggedUser.email}</p>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleGlobalLogout}
+                    className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> Log Out
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <Link
+                    href="/login"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="py-2 px-2 rounded-xl border border-stone-300 bg-white text-center text-[11px] font-bold text-[#242124]"
+                  >
+                    Customer Login
+                  </Link>
+                  <Link
+                    href="/delivery"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="py-2 px-2 rounded-xl border border-emerald-200 bg-emerald-50 text-center text-[11px] font-bold text-emerald-900"
+                  >
+                    Delivery App
+                  </Link>
+                  <Link
+                    href="/admin/login"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="py-2 px-2 rounded-xl border border-stone-200 bg-stone-100 text-center text-[11px] font-bold text-stone-700"
+                  >
+                    Admin Login
+                  </Link>
+                </div>
+              )}
             </div>
           </div>
         )}

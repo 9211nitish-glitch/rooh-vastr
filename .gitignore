@@ -51,3 +51,8 @@ next-env.d.ts
 # whatsapp-worker runtime & session credentials
 /whatsapp-worker/node_modules
 /whatsapp-worker/auth_info
+/whatsapp-worker/bin
+
+# local-only security audit reports (never push to GitHub)
+security-breach-report.md
+security-breach*.md
