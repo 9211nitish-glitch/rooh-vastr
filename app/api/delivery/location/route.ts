@@ -116,6 +116,25 @@ export async function POST(req: NextRequest) {
       timestamp: nowIso,
     };
 
+    const remainingKm = haversineKm(riderPoint, dropPoint);
+    const dynamicProgress = hasLiveGps
+      ? nextStatus === "delivered"
+        ? 100
+        : Math.max(
+            25,
+            Math.min(
+              95,
+              Math.round((1 - remainingKm / Math.max(0.5, distKm)) * 100)
+            )
+          )
+      : progress;
+    const dynamicEta =
+      nextStatus === "delivered"
+        ? 0
+        : hasLiveGps
+        ? Math.max(2, Math.round(remainingKm * 4 + 3))
+        : Math.max(4, Math.round(((100 - progress) / 100) * Math.max(18, distKm * 4 + 8)));
+
     const booking: PorterBookingRecord = {
       orderId,
       porterOrderId:
@@ -137,13 +156,10 @@ export async function POST(req: NextRequest) {
       vehicleType: String(body.vehicleType || existing?.booking?.vehicleType || "2-Wheeler Bike"),
       status: nextStatus,
       statusLabel: meta.label,
-      progressPercent: progress,
+      progressPercent: dynamicProgress,
       fareInr: existing?.booking?.fareInr ?? Number(body.fareInr || 0),
       distanceKm: distKm,
-      etaMins:
-        nextStatus === "delivered"
-          ? 0
-          : Math.max(4, Math.round(((100 - progress) / 100) * Math.max(18, distKm * 4 + 8))),
+      etaMins: dynamicEta,
       trackingUrl: existing?.booking?.trackingUrl,
       pickupPoint,
       dropPoint: {

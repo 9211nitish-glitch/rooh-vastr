@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest } from "next/server";
+import { supabaseServer } from "@/lib/supabase/server";
 
 export const USER_SESSION_COOKIE = "rooh_user_session";
 export const OAUTH_STATE_COOKIE = "rooh_oauth_state";
@@ -125,19 +126,40 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(derived, keyBuf);
 }
 
-export function getCustomerByEmail(email: string): StoredCustomerAccount | null {
-  return getCustomerMap().get(email.trim().toLowerCase()) || null;
+export async function getCustomerByEmail(email: string): Promise<StoredCustomerAccount | null> {
+  const normalized = email.trim().toLowerCase();
+  if (supabaseServer) {
+    try {
+      const { data } = await supabaseServer
+        .from("rooh_customer_accounts")
+        .select("email, name, password_hash, provider, created_at, updated_at")
+        .eq("email", normalized)
+        .maybeSingle();
+      if (data?.email) {
+        return {
+          email: data.email,
+          name: data.name,
+          passwordHash: data.password_hash || "",
+          provider: data.provider === "google" ? "google" : "password",
+          createdAt: data.created_at,
+          updatedAt: data.updated_at,
+        };
+      }
+    } catch {
+      // Fallback cleanly to memory map if unreachable
+    }
+  }
+  return getCustomerMap().get(normalized) || null;
 }
 
-export function upsertCustomerAccount(params: {
+export async function upsertCustomerAccount(params: {
   email: string;
   name: string;
   password?: string;
   provider: "google" | "password";
-}): StoredCustomerAccount {
+}): Promise<StoredCustomerAccount> {
   const normalized = params.email.trim().toLowerCase();
-  const map = getCustomerMap();
-  const existing = map.get(normalized);
+  const existing = await getCustomerByEmail(normalized);
   const now = new Date().toISOString();
 
   const updated: StoredCustomerAccount = {
@@ -151,13 +173,33 @@ export function upsertCustomerAccount(params: {
     updatedAt: now,
   };
 
-  map.set(normalized, updated);
+  getCustomerMap().set(normalized, updated);
+
+  if (supabaseServer) {
+    try {
+      await supabaseServer.from("rooh_customer_accounts").upsert(
+        {
+          email: updated.email,
+          name: updated.name,
+          password_hash: updated.passwordHash,
+          provider: updated.provider,
+          created_at: updated.createdAt,
+          updated_at: updated.updatedAt,
+        },
+        { onConflict: "email" }
+      );
+    } catch {
+      // non-blocking memory mirror remains
+    }
+  }
+
   return updated;
 }
 
 export function getPublicOrigin(req: NextRequest): string {
   const fwdHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
-  const fwdProto = req.headers.get("x-forwarded-proto") || (fwdHost?.includes("localhost") ? "http" : "https");
+  const fwdProto =
+    req.headers.get("x-forwarded-proto") || (fwdHost?.includes("localhost") ? "http" : "https");
   if (fwdHost) {
     return `${fwdProto}://${fwdHost}`;
   }

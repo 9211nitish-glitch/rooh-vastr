@@ -37,8 +37,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const existing = getCustomerByEmail(verified.email);
-  const updated = upsertCustomerAccount({
+  const existing = await getCustomerByEmail(verified.email);
+  const updated = await upsertCustomerAccount({
     email: verified.email,
     name: existing?.name || verified.email.split("@")[0],
     password: newPassword,

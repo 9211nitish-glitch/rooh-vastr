@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const existing = getCustomerByEmail(email);
+    const existing = await getCustomerByEmail(email);
 
     if (mode === "signup") {
       if (existing && existing.passwordHash) {
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const created = upsertCustomerAccount({
+      const created = await upsertCustomerAccount({
         email,
         name: name || email.split("@")[0],
         password,

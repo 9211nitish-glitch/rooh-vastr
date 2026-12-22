@@ -13,7 +13,7 @@ export interface DeliveryPartner {
   isOnline: boolean;
   lat: number;
   lng: number;
-  lastLocationAt?: string;
+  lastLocationAt: string;
   createdAt: string;
 }
 
@@ -63,20 +63,6 @@ const globalStore = globalThis as typeof globalThis & {
   __roohDispatchOrders?: Map<string, DispatchOrderRecord>;
 };
 
-async function readSetting<T>(key: string): Promise<T | null> {
-  if (!supabaseServer) return null;
-  try {
-    const { data } = await supabaseServer
-      .from("store_settings")
-      .select("value")
-      .eq("key", key)
-      .maybeSingle();
-    return (data?.value as T) || null;
-  } catch {
-    return null;
-  }
-}
-
 async function writeSetting(key: string, value: unknown): Promise<void> {
   if (!supabaseServer) return;
   try {
@@ -85,25 +71,77 @@ async function writeSetting(key: string, value: unknown): Promise<void> {
       { onConflict: "key" }
     );
   } catch {
-    // Keep memory store cleanly if table missing
+    // non-blocking
   }
 }
 
 export async function getDeliveryPartners(): Promise<DeliveryPartner[]> {
-  if (globalStore.__roohDeliveryPartners) {
-    return globalStore.__roohDeliveryPartners;
+  if (supabaseServer) {
+    try {
+      const { data, error } = await supabaseServer
+        .from("delivery_partners")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (!error && Array.isArray(data)) {
+        if (data.length === 0) {
+          // Seed initial partner cleanly once in fresh Supabase DB
+          await saveDeliveryPartners([...DEFAULT_PARTNERS]);
+          return [...DEFAULT_PARTNERS];
+        }
+        const mapped: DeliveryPartner[] = data.map((row) => ({
+          id: row.id,
+          name: row.name,
+          email: row.email,
+          phone: row.phone,
+          vehicleType: row.vehicle_type || "2-Wheeler Bike",
+          vehicleNumber: row.vehicle_number || "DL 01 EV 0001",
+          pinCodeAccess: row.pin_code_access || "",
+          status: row.status || "active",
+          isOnline: Boolean(row.is_online),
+          lat: Number(row.lat ?? STUDIO_ORIGIN.lat),
+          lng: Number(row.lng ?? STUDIO_ORIGIN.lng),
+          lastLocationAt: row.last_location_at || new Date().toISOString(),
+          createdAt: row.created_at || new Date().toISOString(),
+        }));
+        globalStore.__roohDeliveryPartners = mapped;
+        return mapped;
+      }
+    } catch {
+      // Fallback to memory below
+    }
   }
-  const fromDb = await readSetting<DeliveryPartner[]>(PARTNERS_KEY);
-  if (Array.isArray(fromDb) && fromDb.length > 0) {
-    globalStore.__roohDeliveryPartners = fromDb;
-    return fromDb;
+  if (!globalStore.__roohDeliveryPartners) {
+    globalStore.__roohDeliveryPartners = [...DEFAULT_PARTNERS];
   }
-  globalStore.__roohDeliveryPartners = [...DEFAULT_PARTNERS];
   return globalStore.__roohDeliveryPartners;
 }
 
 export async function saveDeliveryPartners(partners: DeliveryPartner[]): Promise<DeliveryPartner[]> {
   globalStore.__roohDeliveryPartners = partners;
+  if (supabaseServer && partners.length > 0) {
+    try {
+      await supabaseServer.from("delivery_partners").upsert(
+        partners.map((p) => ({
+          id: p.id,
+          name: p.name,
+          email: p.email,
+          phone: p.phone,
+          vehicle_type: p.vehicleType,
+          vehicle_number: p.vehicleNumber,
+          pin_code_access: p.pinCodeAccess,
+          status: p.status,
+          is_online: p.isOnline,
+          lat: p.lat,
+          lng: p.lng,
+          last_location_at: p.lastLocationAt,
+          created_at: p.createdAt,
+        })),
+        { onConflict: "id" }
+      );
+    } catch {
+      // non-blocking
+    }
+  }
   await writeSetting(PARTNERS_KEY, partners);
   return partners;
 }
@@ -129,6 +167,7 @@ export async function upsertDeliveryPartner(
       ...input,
       email: cleanEmail || list[existingIdx].email,
       phone: cleanPhone || list[existingIdx].phone,
+      pinCodeAccess: input.pinCodeAccess ?? list[existingIdx].pinCodeAccess,
       lastLocationAt:
         typeof input.lat === "number" ? nowIso : list[existingIdx].lastLocationAt,
     };
@@ -159,40 +198,128 @@ export async function upsertDeliveryPartner(
 export async function removeDeliveryPartner(id: string): Promise<DeliveryPartner[]> {
   const list = await getDeliveryPartners();
   const filtered = list.filter((p) => p.id !== id);
-  return saveDeliveryPartners(filtered);
+  globalStore.__roohDeliveryPartners = filtered;
+  if (supabaseServer) {
+    try {
+      await supabaseServer.from("delivery_partners").delete().eq("id", id);
+    } catch {
+      // non-blocking
+    }
+  }
+  await writeSetting(PARTNERS_KEY, filtered);
+  return filtered;
 }
 
-async function getDispatchMap(): Promise<Map<string, DispatchOrderRecord>> {
+function mapDispatchRow(row: Record<string, unknown>): DispatchOrderRecord {
+  return {
+    orderId: String(row.order_id),
+    customerName: String(row.customer_name || "Valued Customer"),
+    customerPhone: String(row.customer_phone || ""),
+    shippingAddress: String(row.shipping_address || ""),
+    pincode: row.pincode ? String(row.pincode) : undefined,
+    itemsSummary: String(row.items_summary || "Rooh Vastr Order"),
+    grandTotal: Number(row.grand_total || 0),
+    paymentMethod: String(row.payment_method || "prepaid"),
+    paymentStatus: String(row.payment_status || "paid"),
+    dispatchMode: (row.dispatch_mode as DispatchOrderRecord["dispatchMode"]) || "partner",
+    readyToDeliver: Boolean(row.ready_to_deliver),
+    assignedPartnerId: row.assigned_partner_id ? String(row.assigned_partner_id) : undefined,
+    assignedPartnerName: row.assigned_partner_name ? String(row.assigned_partner_name) : undefined,
+    assignedPartnerPhone: row.assigned_partner_phone ? String(row.assigned_partner_phone) : undefined,
+    assignedPartnerEmail: row.assigned_partner_email ? String(row.assigned_partner_email) : undefined,
+    booking: row.booking as PorterBookingRecord,
+    updatedAt: String(row.updated_at || new Date().toISOString()),
+  };
+}
+
+function getDispatchMap(): Map<string, DispatchOrderRecord> {
   if (!globalStore.__roohDispatchOrders) {
-    const list = await readSetting<DispatchOrderRecord[]>(ORDERS_KEY);
-    const map = new Map<string, DispatchOrderRecord>();
-    if (Array.isArray(list)) {
-      list.forEach((rec) => {
-        if (rec?.orderId) map.set(rec.orderId.toUpperCase(), rec);
-      });
-    }
-    globalStore.__roohDispatchOrders = map;
+    globalStore.__roohDispatchOrders = new Map();
   }
   return globalStore.__roohDispatchOrders;
 }
 
 export async function getAllDispatchOrders(): Promise<DispatchOrderRecord[]> {
-  const map = await getDispatchMap();
-  return Array.from(map.values()).sort((a, b) =>
+  if (supabaseServer) {
+    try {
+      const { data, error } = await supabaseServer
+        .from("dispatch_orders")
+        .select("*")
+        .order("updated_at", { ascending: false });
+      if (!error && Array.isArray(data)) {
+        const list = data.map((r) => mapDispatchRow(r as Record<string, unknown>));
+        const map = getDispatchMap();
+        list.forEach((rec) => map.set(rec.orderId.toUpperCase(), rec));
+        return list;
+      }
+    } catch {
+      // Fallback to memory below
+    }
+  }
+  return Array.from(getDispatchMap().values()).sort((a, b) =>
     b.updatedAt.localeCompare(a.updatedAt)
   );
 }
 
 export async function getDispatchOrder(orderId: string): Promise<DispatchOrderRecord | null> {
-  const map = await getDispatchMap();
-  return map.get((orderId || "").trim().toUpperCase()) || null;
+  const key = (orderId || "").trim().toUpperCase();
+  if (!key) return null;
+  if (supabaseServer) {
+    try {
+      const { data, error } = await supabaseServer
+        .from("dispatch_orders")
+        .select("*")
+        .ilike("order_id", key)
+        .maybeSingle();
+      if (!error && data) {
+        const mapped = mapDispatchRow(data as Record<string, unknown>);
+        getDispatchMap().set(key, mapped);
+        return mapped;
+      }
+    } catch {
+      // Fallback to memory below
+    }
+  }
+  return getDispatchMap().get(key) || null;
 }
 
-export async function saveDispatchOrder(
-  record: DispatchOrderRecord
-): Promise<DispatchOrderRecord> {
-  const map = await getDispatchMap();
-  map.set(record.orderId.toUpperCase(), record);
-  await writeSetting(ORDERS_KEY, Array.from(map.values()));
-  return record;
+export async function saveDispatchOrder(record: DispatchOrderRecord): Promise<DispatchOrderRecord> {
+  const map = getDispatchMap();
+  const normalized: DispatchOrderRecord = {
+    ...record,
+    updatedAt: new Date().toISOString(),
+  };
+  map.set(record.orderId.toUpperCase(), normalized);
+
+  if (supabaseServer) {
+    try {
+      await supabaseServer.from("dispatch_orders").upsert(
+        {
+          order_id: normalized.orderId,
+          customer_name: normalized.customerName,
+          customer_phone: normalized.customerPhone,
+          shipping_address: normalized.shippingAddress,
+          pincode: normalized.pincode || null,
+          items_summary: normalized.itemsSummary,
+          grand_total: normalized.grandTotal,
+          payment_method: normalized.paymentMethod,
+          payment_status: normalized.paymentStatus,
+          dispatch_mode: normalized.dispatchMode,
+          ready_to_deliver: normalized.readyToDeliver,
+          assigned_partner_id: normalized.assignedPartnerId || null,
+          assigned_partner_name: normalized.assignedPartnerName || null,
+          assigned_partner_phone: normalized.assignedPartnerPhone || null,
+          assigned_partner_email: normalized.assignedPartnerEmail || null,
+          booking: normalized.booking,
+          updated_at: normalized.updatedAt,
+        },
+        { onConflict: "order_id" }
+      );
+    } catch {
+      // non-blocking
+    }
+  }
+
+  await writeSetting(ORDERS_KEY, Array.from(map.values()).slice(0, 100));
+  return normalized;
 }

@@ -127,7 +127,7 @@ export async function GET(req: NextRequest) {
     const displayName = profile.name?.trim() || email.split("@")[0];
     const avatar = profile.picture || "";
 
-    upsertCustomerAccount({
+    await upsertCustomerAccount({
       email,
       name: displayName,
       provider: "google",

@@ -80,12 +80,15 @@ export default function DeliveryPartnerAppPage() {
     setTimeout(() => setToast(null), 4000);
   }, []);
 
-  const fetchAssignedOrders = useCallback(async (activePartner: DeliveryPartner) => {
-    setIsRefreshing(true);
+  const knownOrderIdsRef = useRef<Set<string>>(new Set());
+
+  const fetchAssignedOrders = useCallback(async (activePartner: DeliveryPartner, silent = false) => {
+    if (!silent) setIsRefreshing(true);
     try {
       const serverOrders: DispatchOrderRecord[] = [];
       const res = await fetch(
-        `/api/delivery/location?partnerId=${encodeURIComponent(activePartner.id)}`
+        `/api/delivery/location?partnerId=${encodeURIComponent(activePartner.id)}&email=${encodeURIComponent(activePartner.email || "")}`,
+        { cache: "no-store" }
       );
       if (res.ok) {
         const data = await res.json();
@@ -151,13 +154,29 @@ export default function DeliveryPartnerAppPage() {
       }
 
       setOrders(serverOrders);
-      if (serverOrders.length > 0 && !selectedOrderId) {
-        setSelectedOrderId(serverOrders[0].orderId);
+      if (serverOrders.length > 0) {
+        const newlyAdded = serverOrders.find((o) => !knownOrderIdsRef.current.has(o.orderId));
+        if (silent && newlyAdded && knownOrderIdsRef.current.size > 0) {
+          showToast(`New Order Assigned: ${newlyAdded.orderId} (${newlyAdded.customerName})!`);
+        }
+        knownOrderIdsRef.current = new Set(serverOrders.map((o) => o.orderId));
+        if (!selectedOrderId) {
+          setSelectedOrderId(serverOrders[0].orderId);
+        }
       }
     } finally {
-      setIsRefreshing(false);
+      if (!silent) setIsRefreshing(false);
     }
-  }, [selectedOrderId]);
+  }, [selectedOrderId, showToast]);
+
+  // Auto-poll every 6 seconds so Admin assignments appear instantly without Refresh
+  useEffect(() => {
+    if (!partner) return;
+    const interval = setInterval(() => {
+      void fetchAssignedOrders(partner, true);
+    }, 6000);
+    return () => clearInterval(interval);
+  }, [partner, fetchAssignedOrders]);
 
   // Restore saved partner or Gmail OAuth session
   useEffect(() => {
@@ -910,7 +929,7 @@ export default function DeliveryPartnerAppPage() {
                       }`}
                     >
                       <PackageCheck className="w-4 h-4" />
-                      <span>1. Order Picked Up</span>
+                      <span>1. Pickup Done &amp; Start Share</span>
                     </button>
 
                     <button
