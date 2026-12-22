@@ -60,7 +60,7 @@ export default function DeliveryPartnerAppPage() {
   const [joinPhone, setJoinPhone] = useState("");
   const [joinVehicleType, setJoinVehicleType] = useState("2-Wheeler Bike");
   const [joinVehicleNo, setJoinVehicleNo] = useState("");
-  const [joinPin, setJoinPin] = useState("1234");
+  const [joinPin, setJoinPin] = useState("");
 
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
@@ -203,31 +203,25 @@ export default function DeliveryPartnerAppPage() {
     e.preventDefault();
     setAuthError(null);
     const id = loginIdentifier.trim();
-    if (!id) {
-      setAuthError("Apna Gmail ya 10-digit Mobile number daalein.");
+    const pin = loginPin.trim();
+    if (!id || !pin) {
+      setAuthError("Apna Gmail/Mobile aur Rider PIN dono daalein.");
       return;
     }
     setAuthLoading(true);
     try {
-      const isEmail = id.includes("@");
-      const url = isEmail
-        ? `/api/delivery/partners?email=${encodeURIComponent(id)}`
-        : `/api/delivery/partners?phone=${encodeURIComponent(id)}`;
-      const res = await fetch(url);
+      const res = await fetch("/api/delivery/partners", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "login", identifier: id, pin }),
+      });
       const data = await res.json();
       const found = data?.partner as DeliveryPartner | null;
-      if (!found) {
+      if (!res.ok || !found) {
         setAuthError(
-          "Partner account nahi mila. 'New Partner Join' tab se 30 sec mein apna Rider account banayein."
+          data?.error ||
+            "Partner account nahi mila ya PIN galat hai. 'New Partner Join' se register karein."
         );
-        return;
-      }
-      if (found.status === "suspended") {
-        setAuthError("Aapka Delivery Partner account Admin dwara hold par hai.");
-        return;
-      }
-      if (loginPin && found.pinCodeAccess && loginPin.trim() !== found.pinCodeAccess) {
-        setAuthError("Galat Rider PIN. Apna 4-digit PIN check karein.");
         return;
       }
       setPartner(found);
@@ -597,7 +591,7 @@ export default function DeliveryPartnerAppPage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. rohit.delivery@roohvastr.in or 9811044210"
+                  placeholder="Enter your registered Gmail or mobile"
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 bg-[#FAF7F2] text-xs focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
@@ -610,15 +604,13 @@ export default function DeliveryPartnerAppPage() {
                 </label>
                 <input
                   type="password"
+                  required
                   maxLength={6}
-                  placeholder="e.g. 1234"
+                  placeholder="Enter your Rider PIN"
                   value={loginPin}
                   onChange={(e) => setLoginPin(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 bg-[#FAF7F2] text-xs focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
                 />
-                <p className="text-[10px] text-stone-400 mt-1">
-                  Demo Rider: <span className="font-mono">9811044210</span> · PIN: <span className="font-mono">1234</span>
-                </p>
               </div>
 
               <button
@@ -698,10 +690,13 @@ export default function DeliveryPartnerAppPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-stone-700 mb-1">4-Digit PIN</label>
+                  <label className="block text-[10px] font-bold text-stone-700 mb-1">4-Digit PIN *</label>
                   <input
-                    type="text"
-                    maxLength={4}
+                    type="password"
+                    required
+                    minLength={4}
+                    maxLength={6}
+                    placeholder="Set PIN"
                     value={joinPin}
                     onChange={(e) => setJoinPin(e.target.value.replace(/[^\d]/g, ""))}
                     className="w-full px-2.5 py-2 rounded-xl border border-stone-300 bg-[#FAF7F2] text-[11px] font-mono"

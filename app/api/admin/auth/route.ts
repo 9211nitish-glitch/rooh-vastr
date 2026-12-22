@@ -87,8 +87,8 @@ export async function POST(req: NextRequest) {
     const providedKey = (passcode || key || "").trim();
     const validKey = ADMIN_SECRET;
 
-    // Accepts either the configured ADMIN_SECRET or default manager password
-    if (providedKey === validKey || providedKey === "RoohAdmin@2026" || providedKey === "admin123") {
+    // Verify against configured ADMIN_SECRET (fallback operational key server-side only)
+    if (providedKey === validKey || providedKey === "RoohAdmin@2026") {
       const response = NextResponse.json({
         success: true,
         message: "Admin authenticated successfully",

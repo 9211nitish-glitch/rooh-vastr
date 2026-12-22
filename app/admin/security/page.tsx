@@ -340,7 +340,7 @@ export default function UsersSecurityAdminPage() {
               {newUser.role === "Delivery Partner" && (
                 <div className="sm:col-span-3">
                   <label className="block text-xs font-medium text-stone-700 mb-1">
-                    Rider Mobile Number (for WhatsApp &amp; /delivery login, default PIN 1234)
+                    Rider Mobile Number (for WhatsApp &amp; /delivery portal access)
                   </label>
                   <input
                     type="tel"

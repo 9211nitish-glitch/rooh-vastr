@@ -710,7 +710,7 @@ export default function WhatsAppMarketingAdmin() {
                     type="password"
                     value={workerSecretInput}
                     onChange={(e) => setWorkerSecretInput(e.target.value)}
-                    placeholder="Worker secret (optional if default)"
+                    placeholder="Enter server WHATSAPP_WORKER_SECRET"
                     className="px-3 py-2 rounded-lg border border-stone-300 bg-white font-mono text-xs"
                   />
                 </div>

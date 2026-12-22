@@ -94,7 +94,7 @@ export default function AdminLoginPage() {
               <KeyRound className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
             </div>
             <p className="text-[11px] text-stone-400 mt-1.5">
-              Default operational key: <code className="bg-stone-100 px-1 py-0.5 rounded text-stone-600">RoohAdmin@2026</code>
+              Enter your authorized Admin security key or continue with Google staff sign-in below.
             </p>
           </div>
 

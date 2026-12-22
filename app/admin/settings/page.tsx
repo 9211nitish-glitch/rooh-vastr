@@ -9,11 +9,6 @@ import {
   CreditCard,
   Truck,
   Receipt,
-  Phone,
-  ShieldCheck,
-  Building,
-  Mail,
-  HelpCircle,
 } from "lucide-react";
 
 interface StoreSettings {
@@ -52,8 +47,8 @@ const DEFAULT_SETTINGS: StoreSettings = {
   studioAddress: "Plot 42, Hawa Mahal Creative Zone, Badi Chaupar, Jaipur, Rajasthan 302002",
   gstNumber: "08AAAAA0000A1Z5",
 
-  razorpayKeyId: "rzp_live_98374829103847",
-  razorpayKeySecret: "sec_live_983247923847923",
+  razorpayKeyId: "",
+  razorpayKeySecret: "",
   paymentMode: "live",
   enableCod: true,
   codFee: 49,
@@ -74,18 +69,25 @@ export default function WebsiteSettingsAdminPage() {
 
   // Sync with localStorage
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("rooh_store_settings");
-      if (stored) setSettings(JSON.parse(stored));
-    } catch {
-      // ignore
-    }
+    const t = setTimeout(() => {
+      try {
+        const stored = localStorage.getItem("rooh_store_settings");
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          setSettings({ ...DEFAULT_SETTINGS, ...parsed, razorpayKeySecret: "" });
+        }
+      } catch {
+        // ignore
+      }
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      localStorage.setItem("rooh_store_settings", JSON.stringify(settings));
+      const safeToPersist = { ...settings, razorpayKeySecret: "" };
+      localStorage.setItem("rooh_store_settings", JSON.stringify(safeToPersist));
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch {
@@ -241,6 +243,8 @@ export default function WebsiteSettingsAdminPage() {
               </label>
               <input
                 type="password"
+                autoComplete="off"
+                placeholder="Configured via server RAZORPAY_KEY_SECRET env"
                 value={settings.razorpayKeySecret}
                 onChange={(e) => setSettings({ ...settings, razorpayKeySecret: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm font-mono focus:border-emerald-600 focus:outline-none"
