@@ -23,9 +23,9 @@ import { SEED_PRODUCTS } from "@/lib/data/store-data";
 const WHATSAPP_NUM = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "919654861504";
 
 const WELCOME_SLUGS = [
-  "midnight-constellation-magic-mug",
-  "aura-mandala-oversized-tee",
-  "roman-numeral-embroidered-hoodie",
+  "moon-child-halftone-tee",
+  "cyberpunk-panther-dtf-hoodie",
+  "bloom-grace-sublimation-mug",
 ];
 
 const WELCOME_PRODUCTS: ChatProductItem[] = WELCOME_SLUGS.map((slug) =>
