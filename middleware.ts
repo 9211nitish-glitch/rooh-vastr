@@ -1,21 +1,58 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-export function middleware(request: NextRequest) {
+const ADMIN_COOKIE_NAME = "rooh_admin_session";
+
+async function verifySignedSessionCookie(token: string | undefined, secret: string): Promise<boolean> {
+  if (!token || !secret) return false;
+
+  const dotIdx = token.indexOf(".");
+  if (dotIdx <= 0) return false;
+
+  const expiresAtStr = token.slice(0, dotIdx);
+  const sigHex = token.slice(dotIdx + 1);
+  if (!/^\d+$/.test(expiresAtStr) || !/^[a-f0-9]{64}$/i.test(sigHex)) {
+    return false;
+  }
+
+  const expiresAt = Number(expiresAtStr);
+  if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) {
+    return false;
+  }
+
+  try {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+    const sigBytes = new Uint8Array(
+      sigHex.match(/.{1,2}/g)!.map((byte) => parseInt(byte, 16))
+    );
+    return await crypto.subtle.verify("HMAC", key, sigBytes, enc.encode(expiresAtStr));
+  } catch {
+    return false;
+  }
+}
+
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const ADMIN_SECRET = process.env.ADMIN_SECRET || "rooh_admin_secret_key_rv2026";
-  const ADMIN_COOKIE_NAME = "rooh_admin_session";
-
+  const ADMIN_SECRET = process.env.ADMIN_SECRET?.trim() || "";
   const sessionCookie = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
   const authHeader = request.headers.get("authorization");
   const customHeader = request.headers.get("x-admin-key");
 
+  const headerAuthed =
+    Boolean(ADMIN_SECRET) &&
+    ((authHeader && authHeader.replace(/^Bearer\s+/i, "").trim() === ADMIN_SECRET) ||
+      customHeader?.trim() === ADMIN_SECRET);
+
   const isAuthed =
-    sessionCookie === "authenticated_rooh_admin" ||
-    sessionCookie === ADMIN_SECRET ||
-    (authHeader && authHeader.replace(/^Bearer\s+/i, "").trim() === ADMIN_SECRET) ||
-    customHeader === ADMIN_SECRET;
+    headerAuthed || (await verifySignedSessionCookie(sessionCookie, ADMIN_SECRET));
 
   // 1. Protect Admin UI pages (except /admin/login)
   if (pathname.startsWith("/admin") && !pathname.startsWith("/admin/login")) {
