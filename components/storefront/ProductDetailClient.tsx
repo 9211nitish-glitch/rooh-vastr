@@ -10,7 +10,6 @@ import { isDelhiNcrPincode } from "@/lib/shipping/porter";
 import { useCart } from "@/lib/context/CartContext";
 import { useWishlist } from "@/lib/context/WishlistContext";
 import { useMarket } from "@/lib/context/MarketContext";
-import { FABRIC_CATALOGUE } from "@/lib/data/fabric-catalogue";
 import ProductCard from "./ProductCard";
 import {
   Star,
@@ -643,56 +642,6 @@ export default function ProductDetailClient({
                 </div>
               </div>
             </div>
-
-            {/* Fabric Quality & GSM Options (Colour-wise) */}
-            {isApparel && (
-              <div className="p-4 rounded-2xl bg-white border border-[#F0E6DD] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#5B132B]">
-                    Available Fabric Quality &amp; GSM
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {FABRIC_CATALOGUE.filter((item) => {
-                    const lowerName = product.name.toLowerCase();
-                    if (lowerName.includes("hoodie")) return item.category === "hoodie";
-                    if (lowerName.includes("polo") || lowerName.includes("collar")) {
-                      return item.category === "polo";
-                    }
-                    return item.category === "t-shirt" || item.category === "waffle";
-                  }).map((fabric) => (
-                    <div
-                      key={fabric.id}
-                      className="p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E8DDD1] space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-[#242124] leading-tight">
-                          {fabric.fabricQuality}
-                        </span>
-                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#4F1026] text-white text-[10px] font-bold">
-                          {fabric.gsm}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1">
-                        {fabric.colours.map((c) => (
-                          <span
-                            key={c.name}
-                            title={c.name}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white border border-stone-200 text-[9px] text-stone-700"
-                          >
-                            <span
-                              className="w-2.5 h-2.5 rounded-full border border-stone-300"
-                              style={{ backgroundColor: c.hex }}
-                            />
-                            {c.name}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* Dynamic Personalization Studio Box */}
             <div className="p-5 rounded-2xl bg-[#FFFBF8] border border-[#F0D5CD] space-y-4 shadow-2xs">
