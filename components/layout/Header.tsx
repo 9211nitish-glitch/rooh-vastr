@@ -1,15 +1,15 @@
 "use client";
 
-import React, { useState, useEffect, useRef, Suspense } from "react";
+import React, { useState, Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import Image from "next/image";
-import { 
-  ShoppingBag, 
-  Search, 
-  Menu, 
-  X, 
-  Sparkles, 
+import {
+  ShoppingBag,
+  Search,
+  Menu,
+  X,
+  Sparkles,
   MessageCircle,
   Plus,
   Minus,
@@ -17,20 +17,10 @@ import {
   ArrowRight,
   Heart,
   User,
-  HelpCircle,
-  Globe,
-  LogIn,
-  LogOut,
-  ChevronDown,
-  Bike,
-  ShieldCheck,
-  Package,
-  MapPin,
-  Settings,
+  HelpCircle
 } from "lucide-react";
 import { useCart } from "@/lib/context/CartContext";
 import { useWishlist } from "@/lib/context/WishlistContext";
-import { useMarket } from "@/lib/context/MarketContext";
 import { formatPrice } from "@/lib/utils";
 import GiftFinderModal from "@/components/ai/GiftFinderModal";
 
@@ -60,11 +50,10 @@ function DesktopCategoryNav({ categoriesNav }: { categoriesNav: NavItem[] }) {
           <Link
             key={cat.name}
             href={cat.href}
-            className={`whitespace-nowrap transition-colors pb-1 text-[11px] sm:text-xs ${
-              isActive
-                ? "font-bold text-[#6D1835] border-b-2 border-[#6D1835]"
-                : "text-stone-700 hover:text-[#6D1835]"
-            }`}
+            className={`whitespace-nowrap transition-colors pb-1 text-[11px] sm:text-xs ${isActive
+              ? "font-bold text-[#6D1835] border-b-2 border-[#6D1835]"
+              : "text-stone-700 hover:text-[#6D1835]"
+              }`}
           >
             {cat.name}
           </Link>
@@ -94,11 +83,10 @@ function MobileCategoryNav({
             key={link.name}
             href={link.href}
             onClick={onSelect}
-            className={`flex items-center justify-between py-2 text-sm border-b border-[#EAE0D5]/60 ${
-              isActive
-                ? "font-bold text-[#6D1835]"
-                : "font-medium text-[#242124] hover:text-[#6D1835]"
-            }`}
+            className={`flex items-center justify-between py-2 text-sm border-b border-[#EAE0D5]/60 ${isActive
+              ? "font-bold text-[#6D1835]"
+              : "font-medium text-[#242124] hover:text-[#6D1835]"
+              }`}
           >
             <span>{link.name}</span>
             {isActive && (
@@ -115,122 +103,19 @@ function MobileCategoryNav({
 
 export default function Header() {
   const router = useRouter();
-  const pathname = usePathname();
-  const {
-    items,
-    itemCount,
-    rawSubtotal,
-    bundleDiscount,
-    bundlePercent,
-    itemsNeededForNextTier,
-    nextTierPercent,
-    subtotal,
-    isCartOpen,
-    setIsCartOpen,
-    updateQuantity,
-    removeFromCart,
-  } = useCart();
+  const { items, itemCount, subtotal, isCartOpen, setIsCartOpen, updateQuantity, removeFromCart } = useCart();
   const { wishlistCount } = useWishlist();
-  const { market, setMarketOverride } = useMarket();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isGiftModalOpen, setIsGiftModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [isAuthMenuOpen, setIsAuthMenuOpen] = useState(false);
-  const authMenuRef = useRef<HTMLDivElement>(null);
-  const [loggedUser, setLoggedUser] = useState<{
-    name: string;
-    email?: string;
-    role: "customer" | "partner";
-  } | null>(null);
-
-  useEffect(() => {
-    const handleOutsideClick = (ev: MouseEvent) => {
-      if (authMenuRef.current && !authMenuRef.current.contains(ev.target as Node)) {
-        setIsAuthMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, []);
-
-  useEffect(() => {
-    const syncAuth = () => {
-      try {
-        const gmailRaw = localStorage.getItem("rooh_gmail_user_v1");
-        if (gmailRaw) {
-          const g = JSON.parse(gmailRaw);
-          if (g?.email) {
-            setLoggedUser({
-              name: g.name || g.email.split("@")[0],
-              email: g.email,
-              role: "customer",
-            });
-            return;
-          }
-        }
-        const patronRaw = localStorage.getItem("rooh_patron_user_v1");
-        if (patronRaw) {
-          const p = JSON.parse(patronRaw);
-          if (p?.email || p?.name) {
-            setLoggedUser({
-              name: p.name || p.email,
-              email: p.email,
-              role: "customer",
-            });
-            return;
-          }
-        }
-        const partnerRaw = localStorage.getItem("rooh_delivery_partner_session_v1");
-        if (partnerRaw) {
-          const dp = JSON.parse(partnerRaw);
-          if (dp?.name) {
-            setLoggedUser({
-              name: dp.name,
-              email: dp.email || dp.phone,
-              role: "partner",
-            });
-            return;
-          }
-        }
-        setLoggedUser(null);
-      } catch {
-        setLoggedUser(null);
-      }
-    };
-
-    const t = setTimeout(syncAuth, 0);
-    window.addEventListener("storage", syncAuth);
-    window.addEventListener("rooh-auth-changed", syncAuth);
-    return () => {
-      clearTimeout(t);
-      window.removeEventListener("storage", syncAuth);
-      window.removeEventListener("rooh-auth-changed", syncAuth);
-    };
-  }, [pathname]);
-
-  const handleGlobalLogout = async () => {
-    try {
-      localStorage.removeItem("rooh_gmail_user_v1");
-      localStorage.removeItem("rooh_patron_user_v1");
-      localStorage.removeItem("rooh_delivery_partner_session_v1");
-      await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
-    } catch {
-      // ignore
-    }
-    setLoggedUser(null);
-    setIsAuthMenuOpen(false);
-    setIsMobileMenuOpen(false);
-    window.dispatchEvent(new Event("rooh-auth-changed"));
-    router.refresh();
-  };
 
   const categoriesNav = [
     { name: "Shop All", href: "/shop" },
     { name: "T-Shirts", href: "/shop?category=t-shirts" },
-    { name: "Collar T-Shirts", href: "/shop?category=collar-tshirts" },
     { name: "Mugs", href: "/shop?category=mugs" },
+    { name: "Cushions", href: "/shop?category=cushions" },
     { name: "Keychains", href: "/shop?category=keychains" },
-    { name: "Hoodies", href: "/shop?category=hoodies" },
+    { name: "Photo Frames", href: "/shop?category=frames" },
     { name: "Fabric Guide", href: "/fabric-guide" },
     { name: "Gifts by Occasion", href: "/#occasions" },
     { name: "Custom Printing", href: "/custom-printing" },
@@ -248,93 +133,67 @@ export default function Header() {
   return (
     <>
       {/* 1. Top Announcement Bar */}
-      <div className="bg-[#6D1835] text-white text-[10px] sm:text-xs py-1.5 px-2.5 sm:px-4 transition-all overflow-hidden w-full">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 min-w-0">
-          <div className="flex items-center gap-1 font-medium truncate min-w-0">
-            <span className="truncate">Free delivery over ₹499</span>
+      <div className="bg-[#6D1835] text-white text-[10px] sm:text-xs py-1.5 px-3 sm:px-4 transition-all overflow-hidden">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1 font-medium truncate">
+            <span className="truncate">Free delivery on orders above ₹499</span>
           </div>
-          <div className="hidden md:flex items-center justify-center text-center gap-1.5 font-medium shrink-0">
+          <div className="hidden sm:flex items-center justify-center text-center gap-1.5 font-medium shrink-0">
             <span className="opacity-80">❤</span>
             <span>Your Ideas. Our Prints. Made with Meaning.</span>
           </div>
-          <div className="flex items-center gap-1.5 sm:gap-2.5 text-[10px] sm:text-[11px] shrink-0">
-            <div
-              className="inline-flex items-center rounded-full bg-white/15 border border-white/25 p-0.5"
-              title="Switch store region catalog"
-            >
-              <button
-                type="button"
-                onClick={() => setMarketOverride("india")}
-                className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold transition cursor-pointer ${
-                  market === "india"
-                    ? "bg-white text-[#6D1835]"
-                    : "text-white/85 hover:text-white"
-                }`}
-              >
-                🇮🇳 India
-              </button>
-              <button
-                type="button"
-                onClick={() => setMarketOverride("international")}
-                className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold transition cursor-pointer flex items-center gap-1 ${
-                  market === "international"
-                    ? "bg-white text-[#6D1835]"
-                    : "text-white/85 hover:text-white"
-                }`}
-              >
-                <Globe className="w-2.5 h-2.5" /> Global
-              </button>
-            </div>
-
-            <a 
-              href="https://wa.me/919654861504" 
-              target="_blank" 
+          <div className="flex items-center gap-2 text-[10px] sm:text-[11px] shrink-0">
+            <a
+              href="https://wa.me/919654861504"
+              target="_blank"
               rel="noreferrer"
-              className="hidden sm:flex items-center gap-1 hover:text-amber-200 transition-colors"
+              className="flex items-center gap-1 hover:text-amber-200 transition-colors"
             >
               <MessageCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-300" />
-              <span>WhatsApp</span>
+              <span className="hidden xs:inline">Custom Orders</span>
+              <span className="xs:hidden">WhatsApp</span>
             </a>
           </div>
         </div>
       </div>
 
       {/* 2. Main Header Bar */}
-      <header className="sticky top-0 z-40 w-full bg-white border-b border-stone-200 shadow-[0_2px_10px_rgba(0,0,0,0.03)] transition-all">
-        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-14 sm:h-20 gap-1.5 sm:gap-4 min-w-0">
-            {/* Mobile menu trigger + Brand Logo */}
-            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+      <header className="sticky top-0 z-40 bg-white border-b border-stone-200 shadow-[0_2px_10px_rgba(0,0,0,0.03)] transition-all">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16 sm:h-20 gap-2 sm:gap-4">
+            {/* Mobile menu trigger */}
+            <div className="flex items-center lg:hidden">
               <button
                 type="button"
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                className="lg:hidden p-1.5 -ml-1 rounded-md text-[#242124] hover:text-[#6D1835] focus:outline-none shrink-0"
+                className="p-1.5 -ml-1 rounded-md text-[#242124] hover:text-[#6D1835] focus:outline-none"
                 aria-label="Toggle Navigation"
               >
-                {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+                {isMobileMenuOpen ? <X className="w-5 h-5 sm:w-6 sm:h-6" /> : <Menu className="w-5 h-5 sm:w-6 sm:h-6" />}
               </button>
-
-              <Link href="/" className="flex items-center gap-2 sm:gap-3 group min-w-0 text-left">
-                <div className="relative w-8 h-8 sm:w-11 sm:h-11 rounded-full overflow-hidden border border-[#D4AF37]/60 shadow-xs shrink-0 bg-[#FAF7F2]">
-                  <Image
-                    src="/images/brand/logo.jpg"
-                    alt="Rooh Vastr Logo"
-                    width={44}
-                    height={44}
-                    className="object-cover w-full h-full"
-                    priority
-                  />
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="font-serif text-base sm:text-2xl font-bold tracking-wide sm:tracking-wider text-[#6D1835] group-hover:text-[#4F1026] transition-colors leading-none whitespace-nowrap">
-                    ROOH VASTR
-                  </span>
-                  <span className="hidden sm:block text-[9px] uppercase tracking-[0.22em] text-[#7A2843] font-bold mt-1 whitespace-nowrap">
-                    Wear Your Story, Gift Your Feelings
-                  </span>
-                </div>
-              </Link>
             </div>
+
+            {/* Brand Logo & Tagline */}
+            <Link href="/" className="flex items-center gap-2.5 sm:gap-3 group shrink-0 text-left">
+              <div className="relative w-9 h-9 sm:w-11 sm:h-11 rounded-full overflow-hidden border border-[#D4AF37]/60 shadow-xs shrink-0 bg-[#FAF7F2]">
+                <Image
+                  src="/images/brand/logo.jpg"
+                  alt="Rooh Vastr Logo"
+                  width={44}
+                  height={44}
+                  className="object-cover w-full h-full"
+                  priority
+                />
+              </div>
+              <div className="flex flex-col">
+                <span className="font-serif text-xl sm:text-2xl font-bold tracking-wider text-[#6D1835] group-hover:text-[#4F1026] transition-colors leading-none">
+                  ROOH VASTR
+                </span>
+                <span className="text-[7.5px] sm:text-[9px] uppercase tracking-[0.16em] sm:tracking-[0.22em] text-[#7A2843] font-bold mt-0.5 sm:mt-1 truncate max-w-[190px] sm:max-w-none">
+                  Wear Your Story, Gift Your Feelings
+                </span>
+              </div>
+            </Link>
 
             {/* Centered Search Bar (Desktop) */}
             <form onSubmit={handleSearchSubmit} className="hidden md:flex items-center flex-1 max-w-xl mx-4">
@@ -385,147 +244,15 @@ export default function Header() {
                 <span className="text-xs font-medium hidden sm:inline">Wishlist</span>
               </Link>
 
-              {/* Account Profile Dropdown & Login / Logout */}
-              <div className="relative" ref={authMenuRef}>
-                {loggedUser ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setIsAuthMenuOpen((prev) => !prev)}
-                      className="flex items-center gap-1 text-stone-700 hover:text-[#6D1835] transition-colors px-2 py-1 rounded-full bg-emerald-50 border border-emerald-200 cursor-pointer"
-                      title={loggedUser.email || loggedUser.name}
-                      aria-label="Open Profile Menu"
-                    >
-                      <User className="w-4 h-4 text-emerald-700" />
-                      <span className="text-[11px] font-bold text-emerald-900 hidden sm:inline max-w-[90px] truncate">
-                        {loggedUser.name}
-                      </span>
-                      <ChevronDown className="w-3 h-3 text-emerald-700" />
-                    </button>
-
-                    {isAuthMenuOpen && (
-                      <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-white border border-stone-200 shadow-xl overflow-hidden z-50 text-xs">
-                        <div className="px-4 py-3 bg-[#FAF7F2] border-b border-stone-100">
-                          <p className="font-bold text-[#242124] truncate">{loggedUser.name}</p>
-                          {loggedUser.email && (
-                            <p className="text-[11px] text-stone-500 truncate mt-0.5">
-                              {loggedUser.email}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="py-1.5">
-                          <Link
-                            href="/account?tab=orders"
-                            onClick={() => setIsAuthMenuOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-semibold"
-                          >
-                            <Package className="w-4 h-4 text-[#6D1835]" />
-                            <span>Orders</span>
-                          </Link>
-                          <Link
-                            href="/account?tab=addresses"
-                            onClick={() => setIsAuthMenuOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-semibold"
-                          >
-                            <MapPin className="w-4 h-4 text-[#6D1835]" />
-                            <span>Addresses</span>
-                          </Link>
-                          <Link
-                            href="/account?tab=proofs"
-                            onClick={() => setIsAuthMenuOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-semibold"
-                          >
-                            <Sparkles className="w-4 h-4 text-[#6D1835]" />
-                            <span>Custom Proofs</span>
-                          </Link>
-                          <Link
-                            href="/account?tab=settings"
-                            onClick={() => setIsAuthMenuOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-semibold"
-                          >
-                            <Settings className="w-4 h-4 text-[#6D1835]" />
-                            <span>Preferences</span>
-                          </Link>
-
-                          {loggedUser.role === "partner" && (
-                            <Link
-                              href="/delivery"
-                              onClick={() => setIsAuthMenuOpen(false)}
-                              className="flex items-center gap-2.5 px-4 py-2.5 text-emerald-800 hover:bg-emerald-50 font-semibold"
-                            >
-                              <Bike className="w-4 h-4 text-emerald-700" />
-                              <span>Delivery Partner App</span>
-                            </Link>
-                          )}
-                        </div>
-
-                        <div className="border-t border-stone-100 py-1.5">
-                          <button
-                            type="button"
-                            onClick={handleGlobalLogout}
-                            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-rose-700 hover:bg-rose-50 font-bold text-left cursor-pointer"
-                          >
-                            <LogOut className="w-4 h-4" />
-                            <span>Log Out</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setIsAuthMenuOpen((prev) => !prev)}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-stone-300 bg-white hover:border-[#6D1835] text-stone-800 hover:text-[#6D1835] transition-colors cursor-pointer"
-                      title="Login or Account"
-                    >
-                      <LogIn className="w-4 h-4 text-[#6D1835]" />
-                      <span className="text-xs font-semibold hidden sm:inline">Login</span>
-                      <ChevronDown className="w-3 h-3 hidden sm:inline text-stone-400" />
-                    </button>
-
-                    {isAuthMenuOpen && (
-                      <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white border border-stone-200 shadow-xl py-2 z-50 text-xs">
-                        <Link
-                          href="/login"
-                          onClick={() => setIsAuthMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-semibold"
-                        >
-                          <LogIn className="w-4 h-4 text-[#6D1835]" />
-                          <span>Customer Login / Sign Up</span>
-                        </Link>
-                        <Link
-                          href="/account"
-                          onClick={() => setIsAuthMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-4 py-2.5 text-stone-700 hover:bg-[#FAF7F2] hover:text-[#6D1835] font-medium"
-                        >
-                          <User className="w-4 h-4 text-stone-500" />
-                          <span>My Account &amp; Orders</span>
-                        </Link>
-                        <Link
-                          href="/delivery"
-                          onClick={() => setIsAuthMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-4 py-2.5 text-stone-800 hover:bg-emerald-50 hover:text-emerald-800 font-semibold"
-                        >
-                          <Bike className="w-4 h-4 text-emerald-700" />
-                          <span>Delivery Partner App</span>
-                        </Link>
-                        <div className="my-1 border-t border-stone-100" />
-                        <Link
-                          href="/admin/login"
-                          onClick={() => setIsAuthMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-4 py-2.5 text-stone-600 hover:bg-stone-50 hover:text-[#6D1835] font-semibold"
-                        >
-                          <ShieldCheck className="w-4 h-4 text-stone-500" />
-                          <span>Admin Console Login</span>
-                        </Link>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
+              {/* Account */}
+              <Link
+                href="/account"
+                className="flex items-center gap-1 text-stone-700 hover:text-[#6D1835] transition-colors p-1"
+                title="Account"
+              >
+                <User className="w-5 h-5 text-stone-700" />
+                <span className="text-xs font-medium hidden sm:inline">Account</span>
+              </Link>
 
               {/* Shopping Bag */}
               <button
@@ -612,7 +339,7 @@ export default function Header() {
                 onSelect={() => setIsMobileMenuOpen(false)}
               />
             </Suspense>
-            <div className="pt-2 space-y-2">
+            <div className="pt-2">
               <button
                 type="button"
                 onClick={() => {
@@ -624,50 +351,6 @@ export default function Header() {
                 <Sparkles className="w-4 h-4 text-amber-300" />
                 <span>Launch AI Gift Finder</span>
               </button>
-
-              {loggedUser ? (
-                <div className="rounded-xl border border-emerald-200 bg-white p-3 flex items-center justify-between gap-2">
-                  <Link
-                    href={loggedUser.role === "partner" ? "/delivery" : "/account"}
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="min-w-0"
-                  >
-                    <p className="text-xs font-bold text-[#242124] truncate">{loggedUser.name}</p>
-                    <p className="text-[10px] text-stone-500 truncate">{loggedUser.email}</p>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={handleGlobalLogout}
-                    className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold"
-                  >
-                    <LogOut className="w-3.5 h-3.5" /> Log Out
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  <Link
-                    href="/login"
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="py-2 px-2 rounded-xl border border-stone-300 bg-white text-center text-[11px] font-bold text-[#242124]"
-                  >
-                    Customer Login
-                  </Link>
-                  <Link
-                    href="/delivery"
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="py-2 px-2 rounded-xl border border-emerald-200 bg-emerald-50 text-center text-[11px] font-bold text-emerald-900"
-                  >
-                    Delivery App
-                  </Link>
-                  <Link
-                    href="/admin/login"
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="py-2 px-2 rounded-xl border border-stone-200 bg-stone-100 text-center text-[11px] font-bold text-stone-700"
-                  >
-                    Admin Login
-                  </Link>
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -676,8 +359,8 @@ export default function Header() {
       {/* Cart Slide-out Drawer */}
       {isCartOpen && (
         <div className="fixed inset-0 z-[60] overflow-hidden">
-          <div 
-            className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity" 
+          <div
+            className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
             onClick={() => setIsCartOpen(false)}
           />
           <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
@@ -777,34 +460,11 @@ export default function Header() {
               {/* Drawer Footer */}
               {items.length > 0 && (
                 <div className="p-5 border-t border-[#EAE0D5] bg-white space-y-3">
-                  {nextTierPercent && itemsNeededForNextTier > 0 && (
-                    <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
-                      Add <strong>{itemsNeededForNextTier}</strong> more item{itemsNeededForNextTier > 1 ? "s" : ""} to unlock{" "}
-                      <strong>{nextTierPercent}% Bundle Savings</strong>!
-                    </div>
-                  )}
-
-                  {bundleDiscount > 0 && (
-                    <div className="flex justify-between items-center text-xs text-emerald-700 font-bold">
-                      <span>Dynamic Bundle Discount ({bundlePercent}% OFF)</span>
-                      <span>-{formatPrice(bundleDiscount)}</span>
-                    </div>
-                  )}
-
                   <div className="flex justify-between items-center text-sm">
                     <span className="text-gray-600">Subtotal</span>
-                    <div className="flex items-center gap-2">
-                      {bundleDiscount > 0 && (
-                        <span className="text-xs text-stone-400 line-through">
-                          {formatPrice(rawSubtotal)}
-                        </span>
-                      )}
-                      <span className="font-serif font-bold text-base text-[#242124]">
-                        {formatPrice(subtotal)}
-                      </span>
-                    </div>
+                    <span className="font-serif font-bold text-base text-[#242124]">{formatPrice(subtotal)}</span>
                   </div>
-                  <p className="text-[11px] text-gray-500">Live Porter NCR / Courier delivery calculated at checkout.</p>
+                  <p className="text-[11px] text-gray-500">Shipping & taxes calculated at checkout.</p>
                   <div className="grid grid-cols-2 gap-2">
                     <Link
                       href="/cart"

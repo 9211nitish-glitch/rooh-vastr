@@ -651,12 +651,6 @@ export default function ProductDetailClient({
                   <span className="text-xs font-bold uppercase tracking-wider text-[#5B132B]">
                     Available Fabric Quality &amp; GSM
                   </span>
-                  <Link
-                    href="/fabric-guide"
-                    className="text-[11px] font-semibold text-[#8A4D56] hover:text-[#4F1026] underline"
-                  >
-                    Full Catalogue &amp; Size Chart
-                  </Link>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {FABRIC_CATALOGUE.filter((item) => {
