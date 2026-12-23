@@ -116,7 +116,6 @@ export default function Header() {
     { name: "Cushions", href: "/shop?category=cushions" },
     { name: "Keychains", href: "/shop?category=keychains" },
     { name: "Photo Frames", href: "/shop?category=frames" },
-    { name: "Fabric Guide", href: "/fabric-guide" },
     { name: "Gifts by Occasion", href: "/#occasions" },
     { name: "Custom Printing", href: "/custom-printing" },
     { name: "Bulk Orders", href: "/bulk-orders" },
