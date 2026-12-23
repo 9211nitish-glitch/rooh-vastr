@@ -182,7 +182,7 @@ export default function ProductDetailClient({
   // Customization States
   const [selectedMugType, setSelectedMugType] = useState<string>("standard");
   const [customText, setCustomText] = useState(
-    isApparel ? "Better Together ❤" : isMug ? "Together Always ❤" : "Forever & Always ❤"
+    isApparel ? "" : isMug ? "Together Always ❤" : "Forever & Always ❤"
   );
   const [quantity, setQuantity] = useState(1);
   const [pincode, setPincode] = useState("110001");
@@ -199,6 +199,8 @@ export default function ProductDetailClient({
   const regularPrice = isMug
     ? 699
     : product.regular_price || product.compare_at_price || Math.round(price * 1.45);
+  const customTextFee = isApparel && customText.trim().length > 0 ? 100 : 0;
+  const effectivePrice = price + customTextFee;
   const discountPercent = Math.max(5, Math.round(((regularPrice - price) / regularPrice) * 100));
 
   const handleMouseMoveMagnifier = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -219,16 +221,21 @@ export default function ProductDetailClient({
       ? `Style: ${currentMugType.name}`
       : "Standard";
 
+  const formattedCustomText =
+    isApparel && customText.trim().length > 0
+      ? `Front Print (+₹100): ${customText.trim()}`
+      : customText;
+
   const handleAddToCart = () => {
     addToCart(
       {
         ...product,
         primary_image: galleryImages[0] || product.primary_image,
-        selling_price: price,
+        selling_price: effectivePrice,
       },
       quantity,
       selectedVariant,
-      customText
+      formattedCustomText
     );
     setIsCartOpen(true);
   };
@@ -238,11 +245,11 @@ export default function ProductDetailClient({
       {
         ...product,
         primary_image: galleryImages[0] || product.primary_image,
-        selling_price: price,
+        selling_price: effectivePrice,
       },
       quantity,
       selectedVariant,
-      customText
+      formattedCustomText
     );
     router.push("/checkout");
   };
@@ -336,8 +343,8 @@ export default function ProductDetailClient({
                       onClick={() => setActiveImageIndex(idx)}
                       aria-label={`View angle ${idx + 1}`}
                       className={`relative w-16 h-16 shrink-0 rounded-xl overflow-hidden border-2 transition-all cursor-pointer ${activeImageIndex === idx
-                          ? "border-[#5B132B] shadow-xs"
-                          : "border-[#EAE0D5] opacity-75 hover:opacity-100"
+                        ? "border-[#5B132B] shadow-xs"
+                        : "border-[#EAE0D5] opacity-75 hover:opacity-100"
                         }`}
                     >
                       <Image
@@ -419,8 +426,8 @@ export default function ProductDetailClient({
                   }}
                   title={isMagnifierActive ? "Disable hover magnifying glass" : "Enable hover magnifying glass"}
                   className={`absolute bottom-3 left-3 z-10 px-2.5 py-1.5 rounded-full text-[10px] font-bold shadow-xs flex items-center gap-1.5 border transition-colors cursor-pointer ${isMagnifierActive
-                      ? "bg-[#5B132B] text-white border-[#5B132B]"
-                      : "bg-white/90 backdrop-blur-xs text-gray-700 border-[#EAE0D5] hover:border-[#5B132B]"
+                    ? "bg-[#5B132B] text-white border-[#5B132B]"
+                    : "bg-white/90 backdrop-blur-xs text-gray-700 border-[#EAE0D5] hover:border-[#5B132B]"
                     }`}
                 >
                   <Search className="w-3 h-3" />
@@ -719,8 +726,8 @@ export default function ProductDetailClient({
                           }}
                           title={clr.name}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition-all cursor-pointer ${isClrSelected
-                              ? "border-[#5B132B] bg-[#5B132B]/10 text-[#5B132B] ring-1 ring-[#5B132B]"
-                              : "border-[#EAE0D5] bg-white text-stone-700 hover:border-[#5B132B]/50"
+                            ? "border-[#5B132B] bg-[#5B132B]/10 text-[#5B132B] ring-1 ring-[#5B132B]"
+                            : "border-[#EAE0D5] bg-white text-stone-700 hover:border-[#5B132B]/50"
                             }`}
                         >
                           <span
@@ -756,8 +763,8 @@ export default function ProductDetailClient({
                           type="button"
                           onClick={() => setSelectedSize(sz)}
                           className={`w-12 h-10 rounded-xl font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${isSelected
-                              ? "bg-[#5B132B] text-white shadow-xs scale-105"
-                              : "bg-white text-gray-700 border border-[#EAE0D5] hover:border-[#5B132B]"
+                            ? "bg-[#5B132B] text-white shadow-xs scale-105"
+                            : "bg-white text-gray-700 border border-[#EAE0D5] hover:border-[#5B132B]"
                             }`}
                         >
                           {sz}
@@ -771,7 +778,11 @@ export default function ProductDetailClient({
               {/* Custom Text Step */}
               <div className="space-y-1.5">
                 <div className="flex justify-between items-center text-xs font-bold text-[#242124]">
-                  <span>{isApparel ? "2. Custom Text / Name / Quote (Optional)" : "1. Add Text (Optional)"}</span>
+                  <span>
+                    {isApparel
+                      ? "2. Custom Text / Name / Quote (Optional • +₹100 Front Print)"
+                      : "1. Add Text (Optional)"}
+                  </span>
                   <span className="text-[10px] font-normal text-gray-400">
                     {customText.length}/50
                   </span>
@@ -783,13 +794,25 @@ export default function ProductDetailClient({
                   onChange={(e) => setCustomText(e.target.value)}
                   placeholder={
                     isApparel
-                      ? "e.g. Better Together / Custom Name"
+                      ? "e.g. Better Together / Custom Name (+₹100)"
                       : isMug
                         ? "e.g. Together Always ❤"
                         : "e.g. Happy Anniversary / Special Date"
                   }
                   className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-[#EAE0D5] bg-white outline-none focus:border-[#5B132B]"
                 />
+                {isApparel && (
+                  <p className="text-[11px] text-stone-500">
+                    Extra <span className="font-semibold text-[#5B132B]">+₹100</span> applies when
+                    adding custom text — printed on the <strong>front</strong> along with the
+                    pre-designed back print.
+                    {customTextFee > 0 && (
+                      <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">
+                        +₹100 added (Total ₹{effectivePrice}/pc)
+                      </span>
+                    )}
+                  </p>
+                )}
               </div>
 
               {/* Mug Type Selector (ONLY shown for Mugs!) */}
@@ -805,8 +828,8 @@ export default function ProductDetailClient({
                           type="button"
                           onClick={() => setSelectedMugType(type.id)}
                           className={`p-2 rounded-xl border text-center transition-all cursor-pointer ${isSelected
-                              ? "border-2 border-[#5B132B] bg-white shadow-xs"
-                              : "border-[#EAE0D5] bg-white/70 hover:border-gray-400"
+                            ? "border-2 border-[#5B132B] bg-white shadow-xs"
+                            : "border-[#EAE0D5] bg-white/70 hover:border-gray-400"
                             }`}
                         >
                           <div className="relative w-12 h-12 mx-auto mb-1">
@@ -866,8 +889,8 @@ export default function ProductDetailClient({
                       type="button"
                       onClick={() => setQuantity(opt.qty)}
                       className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${isActiveTier
-                          ? "border-2 border-[#5B132B] bg-[#FDEEE9]/70 shadow-xs"
-                          : "border-[#EAE0D5] bg-white hover:border-[#5B132B]/50"
+                        ? "border-2 border-[#5B132B] bg-[#FDEEE9]/70 shadow-xs"
+                        : "border-[#EAE0D5] bg-white hover:border-[#5B132B]/50"
                         }`}
                     >
                       <div className="flex items-center justify-between gap-1">
@@ -1071,8 +1094,8 @@ export default function ProductDetailClient({
               type="button"
               onClick={() => setActiveTab("description")}
               className={`pb-2 border-b-2 transition-all cursor-pointer whitespace-nowrap ${activeTab === "description"
-                  ? "border-[#5B132B] text-[#5B132B]"
-                  : "border-transparent text-gray-500 hover:text-gray-900"
+                ? "border-[#5B132B] text-[#5B132B]"
+                : "border-transparent text-gray-500 hover:text-gray-900"
                 }`}
             >
               Description
@@ -1081,8 +1104,8 @@ export default function ProductDetailClient({
               type="button"
               onClick={() => setActiveTab("specifications")}
               className={`pb-2 border-b-2 transition-all cursor-pointer whitespace-nowrap ${activeTab === "specifications"
-                  ? "border-[#5B132B] text-[#5B132B]"
-                  : "border-transparent text-gray-500 hover:text-gray-900"
+                ? "border-[#5B132B] text-[#5B132B]"
+                : "border-transparent text-gray-500 hover:text-gray-900"
                 }`}
             >
               Specifications
@@ -1091,8 +1114,8 @@ export default function ProductDetailClient({
               type="button"
               onClick={() => setActiveTab("shipping")}
               className={`pb-2 border-b-2 transition-all cursor-pointer whitespace-nowrap ${activeTab === "shipping"
-                  ? "border-[#5B132B] text-[#5B132B]"
-                  : "border-transparent text-gray-500 hover:text-gray-900"
+                ? "border-[#5B132B] text-[#5B132B]"
+                : "border-transparent text-gray-500 hover:text-gray-900"
                 }`}
             >
               Shipping &amp; Delivery
@@ -1101,8 +1124,8 @@ export default function ProductDetailClient({
               type="button"
               onClick={() => setActiveTab("returns")}
               className={`pb-2 border-b-2 transition-all cursor-pointer whitespace-nowrap ${activeTab === "returns"
-                  ? "border-[#5B132B] text-[#5B132B]"
-                  : "border-transparent text-gray-500 hover:text-gray-900"
+                ? "border-[#5B132B] text-[#5B132B]"
+                : "border-transparent text-gray-500 hover:text-gray-900"
                 }`}
             >
               Returns &amp; Refunds
@@ -1111,8 +1134,8 @@ export default function ProductDetailClient({
               type="button"
               onClick={() => setActiveTab("reviews")}
               className={`pb-2 border-b-2 transition-all cursor-pointer whitespace-nowrap ${activeTab === "reviews"
-                  ? "border-[#5B132B] text-[#5B132B]"
-                  : "border-transparent text-gray-500 hover:text-gray-900"
+                ? "border-[#5B132B] text-[#5B132B]"
+                : "border-transparent text-gray-500 hover:text-gray-900"
                 }`}
             >
               Reviews ({reviews.length > 0 ? reviews.length : 120})
@@ -1121,8 +1144,8 @@ export default function ProductDetailClient({
               type="button"
               onClick={() => setActiveTab("faqs")}
               className={`pb-2 border-b-2 transition-all cursor-pointer whitespace-nowrap ${activeTab === "faqs"
-                  ? "border-[#5B132B] text-[#5B132B]"
-                  : "border-transparent text-gray-500 hover:text-gray-900"
+                ? "border-[#5B132B] text-[#5B132B]"
+                : "border-transparent text-gray-500 hover:text-gray-900"
                 }`}
             >
               FAQs
@@ -1449,8 +1472,8 @@ export default function ProductDetailClient({
               <div
                 onClick={() => setModalZoomScale((s) => (s === 1 ? 2 : 1))}
                 className={`relative transition-all duration-300 ${modalZoomScale === 2
-                    ? "w-[900px] h-[900px] max-w-none cursor-zoom-out"
-                    : "w-full h-full max-w-xl max-h-full cursor-zoom-in"
+                  ? "w-[900px] h-[900px] max-w-none cursor-zoom-out"
+                  : "w-full h-full max-w-xl max-h-full cursor-zoom-in"
                   }`}
               >
                 <Image
@@ -1499,8 +1522,8 @@ export default function ProductDetailClient({
                     type="button"
                     onClick={() => setActiveImageIndex(idx)}
                     className={`relative w-14 h-14 shrink-0 rounded-xl overflow-hidden border-2 transition-all cursor-pointer ${activeImageIndex === idx
-                        ? "border-[#FDEEE9] scale-105"
-                        : "border-white/20 opacity-65 hover:opacity-100"
+                      ? "border-[#FDEEE9] scale-105"
+                      : "border-white/20 opacity-65 hover:opacity-100"
                       }`}
                   >
                     <Image
