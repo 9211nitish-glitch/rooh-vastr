@@ -231,6 +231,7 @@ export default function Header() {
     { name: "Mugs", href: "/shop?category=mugs" },
     { name: "Keychains", href: "/shop?category=keychains" },
     { name: "Hoodies", href: "/shop?category=hoodies" },
+    { name: "Fabric Guide", href: "/fabric-guide" },
     { name: "Gifts by Occasion", href: "/#occasions" },
     { name: "Custom Printing", href: "/custom-printing" },
     { name: "Bulk Orders", href: "/bulk-orders" },
