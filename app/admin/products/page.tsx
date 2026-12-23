@@ -111,6 +111,7 @@ export default function AdminProductsPage() {
   // Form State
   const [newName, setNewName] = useState("");
   const [newPrice, setNewPrice] = useState("");
+  const [newRegularPrice, setNewRegularPrice] = useState("");
   const [newCategory, setNewCategory] = useState("T-Shirts");
   const [newType, setNewType] = useState<"ready_made" | "custom_printing" | "dropship">("custom_printing");
   const [newMaterial, setNewMaterial] = useState("100% Bio-Washed Combed Cotton");
@@ -289,6 +290,7 @@ export default function AdminProductsPage() {
     setEditingProductId(p.id);
     setNewName(p.name);
     setNewPrice(String(p.selling_price || p.regular_price || 0));
+    setNewRegularPrice(String(p.regular_price || p.compare_at_price || p.selling_price || 0));
     setNewCategory(p.category_name || "T-Shirts");
     setNewType(
       p.product_type === "dropship"
@@ -477,7 +479,15 @@ export default function AdminProductsPage() {
           category_id: catId,
           category_name: newCategory,
           selling_price: Number(newPrice),
-          regular_price: Number(newPrice),
+          sale_price: Number(newPrice),
+          regular_price:
+            Number(newRegularPrice) > Number(newPrice)
+              ? Number(newRegularPrice)
+              : Number(newPrice),
+          compare_at_price:
+            Number(newRegularPrice) > Number(newPrice)
+              ? Number(newRegularPrice)
+              : Number(newPrice),
           product_type: newType,
           is_customizable: newType === "custom_printing",
           allow_customization: newType === "custom_printing",
@@ -545,10 +555,16 @@ export default function AdminProductsPage() {
       category_name: newCategory,
       short_description: newDescription.slice(0, 120),
       description: newDescription,
-      regular_price: Math.round(Number(newPrice) * 1.5),
+      regular_price:
+        Number(newRegularPrice) > Number(newPrice)
+          ? Number(newRegularPrice)
+          : Math.round(Number(newPrice) * 1.5),
       sale_price: Number(newPrice),
       selling_price: Number(newPrice),
-      compare_at_price: Math.round(Number(newPrice) * 1.5),
+      compare_at_price:
+        Number(newRegularPrice) > Number(newPrice)
+          ? Number(newRegularPrice)
+          : Math.round(Number(newPrice) * 1.5),
       product_type: newType,
       is_customizable: newType === "custom_printing",
       allow_customization: newType === "custom_printing",
@@ -980,7 +996,7 @@ export default function AdminProductsPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-stone-700 mb-1">
                     Selling Price (₹) *
@@ -992,6 +1008,20 @@ export default function AdminProductsPage() {
                     placeholder="699"
                     value={newPrice}
                     onChange={(e) => setNewPrice(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">
+                    MRP / Cut Price (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="1299"
+                    value={newRegularPrice}
+                    onChange={(e) => setNewRegularPrice(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#FAF7F2] border border-stone-300 rounded-xl text-xs text-[#242124] focus:outline-none focus:ring-1 focus:ring-[#6D1835]"
                   />
                 </div>
